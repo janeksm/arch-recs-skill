@@ -10,7 +10,8 @@ Usage: setup.py [repo-root] [--check] [--tools claude,codex]
   would hide it. Reports a missing skill copy and copies that differ.
   --check writes nothing.
 Exit 0: done, nothing to fix. Exit 1: a copy is missing or differs, or --check found changes.
-Exit 2: no tool found, broken markers, an unreadable file, or bad config or usage. Nothing is written then.
+Exit 2: run from a user-level copy, no tool or project copy found, broken markers, an unreadable
+file, or bad config or usage. Nothing is written then.
 """
 import importlib.util
 import re
@@ -24,6 +25,7 @@ TOOLS = {
 }
 ALIASES = {"claude-code": "claude"}
 INSTALL = "npx skills add janeksm/arch-recs-skill -p --copy -a {agent}"
+USER_SKILL_DIRS = (".claude/skills", ".agents/skills", ".codex/skills")
 
 
 class SetupError(Exception):
@@ -111,6 +113,14 @@ def main(argv):
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    here = Path(__file__).resolve()
+    if any(here.is_relative_to(Path.home() / d) for d in USER_SKILL_DIRS):
+        # Claude Code prefers a personal skill over the project one of the same name,
+        # so a user-level copy would run a version the team never pinned.
+        print(f"error: {here.parent} is a user-level copy; arch-recs works only from a copy "
+              "inside the project repo. Run npx skills remove -g arch-recs, then in the repo: "
+              + INSTALL.format(agent="claude-code -a codex"), file=sys.stderr)
+        return 2
     check = load_check()
     root = check.repo_root(root_arg)
     if not root.is_dir():
@@ -131,6 +141,11 @@ def main(argv):
 
     copies = [TOOLS[t]["copy"] for t in tools
               if all((root / TOOLS[t]["copy"] / f).is_file() for f in ("SKILL.md", "check.py"))]
+    if not copies:
+        agents = " -a ".join(TOOLS[t]["agent"] for t in tools)
+        print(f"error: no project copy of the skill in {root}; run {INSTALL.format(agent=agents)}",
+              file=sys.stderr)
+        return 2
     check_path = next((c for c in (TOOLS["codex"]["copy"], TOOLS["claude"]["copy"]) if c in copies),
                       TOOLS[tools[0]]["copy"]) + "/check.py"
     new_block = block(paths, check_path)

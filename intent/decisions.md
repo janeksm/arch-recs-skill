@@ -2,6 +2,12 @@
 
 Choices that the code does not show, with the reason.
 
+- **Project copies only.** Claude Code prefers a personal skill over a project skill with
+  the same name ("personal over project",
+  [Claude Code skills docs](https://code.claude.com/docs/en/skills)), so a `-g` install would
+  replace the pinned version for that user. `npx skills add` has `-g`, and its v1.13.1 code reads no
+  skill field that blocks it, so `setup.py` refuses to run from a user-level copy or in a repo with no project
+  copy, and `SKILL.md` tells a user-level copy to change no files.
 - **Three files plus archives, not one log.** The index is read before every edit, so it
   holds only live rules. Reasoning and risks are read less often and live elsewhere.
   Retired entries are kept, not deleted, so audits can still find them.

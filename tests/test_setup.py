@@ -242,11 +242,35 @@ class SetupTest(unittest.TestCase):
         code, lines, _ = self.run_setup("--tools", "claude-code")
         self.assertEqual(lines, ["WROTE CLAUDE.md"])
 
-    def test_copy_without_checker_counts_as_missing(self):
+    def test_copy_without_checker_is_no_copy(self):
         self.put({"CLAUDE.md": "c\n", f"{CLAUDE_COPY}/SKILL.md": "x"})
-        code, lines, _ = self.run_setup()
-        self.assertEqual(lines[-1], "MISSING .claude/skills/arch-recs: run npx skills add janeksm/arch-recs-skill -p --copy -a claude-code")
-        self.assertEqual(code, 1)
+        code, lines, err = self.run_setup()
+        self.assertEqual(code, 2)
+        self.assertIn("npx skills add janeksm/arch-recs-skill -p --copy -a claude-code", err)
+        self.assertEqual(self.read("CLAUDE.md"), "c\n")
+
+    def test_no_project_copy_exits_2_and_writes_nothing(self):
+        self.put({"CLAUDE.md": "c\n", "AGENTS.md": "a\n"})
+        code, lines, err = self.run_setup()
+        self.assertEqual(code, 2)
+        self.assertIn("-p --copy -a claude-code -a codex", err)
+        self.assertEqual((self.read("CLAUDE.md"), self.read("AGENTS.md")), ("c\n", "a\n"))
+
+    def test_user_level_copy_refuses(self):
+        home = Path(self.tmp.name) / "home"
+        user_copy = home / ".claude" / "skills" / "arch-recs"
+        user_copy.mkdir(parents=True)
+        for name in ("setup.py", "check.py", "SKILL.md"):
+            (user_copy / name).write_bytes((SETUP.parent / name).read_bytes())
+        self.put({"CLAUDE.md": "c\n"})
+        self.copy(CLAUDE_COPY)
+        env = {**self.env, "HOME": str(home), "USERPROFILE": str(home)}
+        r = subprocess.run([sys.executable, "-I", str(user_copy / "setup.py"), str(self.root)],
+                           capture_output=True, text=True, env=env, cwd=self.tmp.name)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("user-level copy", r.stderr)
+        self.assertIn("npx skills remove -g arch-recs", r.stderr)
+        self.assertEqual(self.read("CLAUDE.md"), "c\n")
 
     def test_target_that_is_a_folder_exits_2_before_any_write(self):
         self.put({"CLAUDE.md": "c\n"})

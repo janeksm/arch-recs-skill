@@ -7,6 +7,9 @@ description: Keep this repo's decision index (DECISIONS.md), full decision recor
 
 Setup, migrate, upgrade: read `SETUP.md` next to this file.
 
+Project copies only (`.claude/skills/arch-recs/`, `.agents/skills/arch-recs/` in this repo). If this
+file is a user-level copy, change no files: tell the user to run `npx skills remove -g arch-recs`.
+
 Three files, each with one job, and an archive for each, so the live files hold only what
 binds current work. Agents read the decision index before every edit, so every stale row
 there costs context on every run.

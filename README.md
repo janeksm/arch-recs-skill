@@ -74,6 +74,10 @@ cd your-project
 npx skills add janeksm/arch-recs-skill -p --copy -a claude-code -a codex
 ```
 
+Install with `-p` only, never `-g`. Claude Code prefers a personal skill over a project skill
+with the same name, so a user-level copy would replace the version the team pinned, for that
+user only. `setup.py` refuses to run from a user-level copy or in a repo with no project copy.
+
 Then ask the agent: `/arch-recs setup` in Claude Code, `$arch-recs setup` in Codex. It
 asks about paths once, runs `setup.py` to write the instructions block, creates the files
 (Init) or moves an old decision log or tech-debt doc into them (Migrate), and offers a CI
