@@ -9,6 +9,7 @@ Paths come from .agents/arch-recs.json when it exists; missing keys keep the def
 """
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -22,6 +23,7 @@ RETIRED_DECISION = {"superseded", "deprecated", "rejected"}
 LIVE_RISK = {"open", "mitigating"}
 RETIRED_RISK = {"mitigated", "accepted", "closed"}
 NO_GLOB = {"*", "-"}
+SEPARATOR = re.compile(r"\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
 
 
 class ConfigError(Exception):
@@ -58,8 +60,9 @@ def load_paths(root, out):
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{CONFIG}: '{key}' must be a non-empty path string")
         raw = value.strip().replace("\\", "/")
-        path = re.sub(r"^(\./)+", "", raw).rstrip("/")
-        if raw.startswith("/") or re.match(r"[A-Za-z]:", path) or ".." in path.split("/"):
+        path = posixpath.normpath(raw) if raw else ""
+        inside = (root / path).resolve().is_relative_to(root.resolve())
+        if raw.startswith("/") or re.match(r"[A-Za-z]:", path) or path.split("/")[0] == ".." or not inside:
             raise ConfigError(f"{CONFIG}: '{key}' must be a relative path inside the repo, got '{value}'")
         if path in ("", "."):
             raise ConfigError(f"{CONFIG}: '{key}' must name a file or folder, got '{value}'")
@@ -103,12 +106,12 @@ def plain(cell):
 def table(lines, id_pattern):
     """Rows with an ID in the ID column, as dicts keyed by the first word of each header cell, lower-cased."""
     header, rows = None, []
-    for line in lines:
+    for i, line in enumerate(lines):
         row = cells(line)
         if not row:
             continue
         names = [re.split(r"[\s(]", plain(c).lower())[0] for c in row]
-        if "id" in names:
+        if "id" in names and i + 1 < len(lines) and SEPARATOR.match(lines[i + 1]):
             header = names
             continue
         if header:
@@ -255,7 +258,8 @@ def check(root):
                     out.append(f"FLAG {dec} {rid} applies-to '{glob}' is not a valid glob")
                 elif not any(regex.fullmatch(f) for f in files):
                     out.append(f"FLAG {dec} {rid} applies-to '{glob}' matches no file")
-            record = plain(column(row, "record"))
+            link = re.search(r"\]\(([^)]*)\)", column(row, "record"))
+            record = link.group(1).strip() if link else plain(column(row, "record"))
             if record not in ("", "-"):
                 if record != adr:
                     out.append(f"FLAG {dec} {rid} record '{record}' is not {adr}")

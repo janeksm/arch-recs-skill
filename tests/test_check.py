@@ -190,6 +190,11 @@ class CheckTest(unittest.TestCase):
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0001 status 'Deprecated'"])
 
+    def test_cell_starting_with_id_is_not_a_header(self):
+        dec = drow(1, rule="ID MUST be unique") + drow(2, "Deprecated")
+        code, lines, _ = self.run_check(base(dec))
+        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0002 status 'Deprecated'"])
+
     def test_long_fence_holds_short_fence(self):
         fence4, fence3 = "`" * 4, "`" * 3
         dec = f"{fence4}\n{fence3}\n{drow(1, 'Rejected')}{fence4}\n" + drow(2, "Deprecated")
@@ -287,6 +292,11 @@ class CheckTest(unittest.TestCase):
         code, lines, _ = self.run_check(base(drow(1, record="missing.md"), rec(1)))
         self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0001 record 'missing.md' is not docs/ADR.md"])
 
+    def test_record_cell_as_link(self):
+        dec = drow(1, record="[record](docs/ADR.md)") + drow(2, record="[docs/ADR.md](missing.md)")
+        code, lines, _ = self.run_check(base(dec, rec(1) + rec(2)))
+        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0002 record 'missing.md' is not docs/ADR.md"])
+
     def test_row_points_to_missing_record(self):
         code, lines, _ = self.run_check(base(drow(1, record="docs/ADR.md")))
         self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0001 record missing in docs/ADR.md"])
@@ -306,6 +316,12 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(lines, ["OK DECISIONS.md 4 lines", "OK arch/ADR.md 2 lines", "OK arch/RISKS.md 5 lines",
                                  "ARCHIVE arch/RISKS.md R-001 status 'Closed'"])
 
+    def test_config_path_is_normalised(self):
+        files = base()
+        files[".agents/arch-recs.json"] = '{"adr": "././/docs/ADR.md"}'
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(lines[1], "OK docs/ADR.md 2 lines")
+
     def test_config_unknown_key_warns(self):
         files = base()
         files[".agents/arch-recs.json"] = '{"foo": "x"}'
@@ -322,7 +338,8 @@ class CheckTest(unittest.TestCase):
     def test_bad_config_exits_2(self):
         for text in ["{", "[]", '{"adr": "/etc/ADR.md"}', '{"adr": "C:/x/ADR.md"}', '{"adr": "../ADR.md"}', '{"adr": 5}',
                      '{"adr": "/"}', '{"adr": "."}', '{"adr": "DECISIONS.md"}',
-                     '{"adr": "./C:/outside/ADR.md"}', '{"adr": "./../ADR.md"}']:
+                     '{"adr": "./C:/outside/ADR.md"}', '{"adr": "./../ADR.md"}',
+                     '{"adr": "a/../../ADR.md"}']:
             with self.subTest(text=text):
                 files = base()
                 files[".agents/arch-recs.json"] = text
