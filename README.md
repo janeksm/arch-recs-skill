@@ -84,7 +84,7 @@ step. Commit what it lists: the skill folders, `skills-lock.json`, `CLAUDE.md` /
   and/or `.agents/skills/arch-recs/` in the project, then run the setup.
 - Upgrade: ask the agent for `/arch-recs upgrade`. It runs `setup.py --check` first,
   because `npx skills check` does not report local edits to a copy, then
-  `npx skills update -p`, then `setup.py`.
+  `npx skills update -p arch-recs`, then `setup.py`.
 - `-g` installs it user-wide for your own use. Setup needs a project copy, so do not use
   `-g` for a team repo.
 

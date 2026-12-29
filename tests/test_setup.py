@@ -224,6 +224,22 @@ class SetupTest(unittest.TestCase):
         code, lines, _ = self.run_setup("--tools", "claude-code")
         self.assertEqual(lines, ["WROTE CLAUDE.md"])
 
+    def test_copy_without_checker_counts_as_missing(self):
+        self.put({"CLAUDE.md": "c\n", f"{CLAUDE_COPY}/SKILL.md": "x"})
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines[-1], "MISSING .claude/skills/arch-recs: run npx skills add janeksm/arch-recs-skill -p --copy -a claude-code")
+        self.assertEqual(code, 1)
+
+    def test_target_that_is_a_folder_exits_2_before_any_write(self):
+        self.put({"CLAUDE.md": "c\n"})
+        (self.root / "AGENTS.md").mkdir()
+        self.copy(CLAUDE_COPY)
+        self.copy(CODEX_COPY)
+        code, lines, err = self.run_setup()
+        self.assertEqual(code, 2)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.read("CLAUDE.md"), "c\n")
+
     def test_bad_config_exits_2(self):
         self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json": "{"})
         self.copy(CLAUDE_COPY)

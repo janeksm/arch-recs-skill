@@ -21,7 +21,7 @@ with `skills-lock.json` pinning the version.
    `<!-- arch-recs:begin -->` and `<!-- arch-recs:end -->` in each file, with the configured
    paths. Act on its output: `MISSING` gives the npx command for a missing copy, `WARN ...
    differ` means the two copies drifted (see Upgrade), exit 2 names the file to fix by hand.
-3. **Records.** Init when a file is missing; Migrate when old records exist.
+3. **Records.** Migrate when old records exist, then Init for any file still missing.
 4. **CI (optional).** Offer the CI step below.
 5. **Commit.** Tell the user to commit the skill copies, `skills-lock.json`,
    `.agents/arch-recs.json` (if written), `CLAUDE.md` / `AGENTS.md` and the records.
@@ -43,11 +43,17 @@ each row) and wait for a yes, because the files are shared.
 1. Move each `### ADR-NNNN` full record to the records file with its text unchanged, and
    add a Record cell to the index: the records path (agents find the record by its ID
    heading), or `-`.
-2. A dated log has no IDs: number its entries `ADR-0001` upward, oldest first. Each entry's
-   text becomes a record under `### ADR-NNNN -- <its title>`, unchanged. Write the index
-   row's MUST / MUST NOT rule from the entry and its Applies-to from the files it names.
-   An entry a later entry reversed or replaced gets `Superseded -> ADR-NNNN`. List entries
-   that fail the decision bar in `SKILL.md` and ask: keep, or archive as `Rejected`.
+2. A dated log has no IDs: number its entries upward from the highest `ADR-NNNN` already
+   in the index or any archive (`ADR-0001` when there is none), by date, oldest first; keep
+   file order within a date. Each entry's text becomes a record under
+   `### ADR-NNNN -- <its title>`, unchanged, with a `**Status:** Accepted | **Recorded:** <date>`
+   line added under the heading. Every migrated entry keeps its record, so no text is lost;
+   the ADR bar in `SKILL.md` applies to new decisions. Write the index row's MUST / MUST NOT
+   rule from the entry, its Applies-to from the files it names, and Fork `no` unless the
+   entry is a convention a cloned project would keep. An entry a later entry reversed or
+   replaced gets `Superseded -> ADR-NNNN`. For each entry that fails the decision bar, ask
+   the user: keep it, or archive it as `Rejected`. Replace the old file header with the
+   `DECISIONS.md` template header. Archive stamps name `migration` when no commit exists yet.
 3. Move superseded, deprecated, rejected and resolved rows to `DECISIONS-archive.md` and
    their records to `ADR-archive.md`, both in the archive folder.
 4. `docs/DECISIONS-resolved.md` holds records, so merge it into `ADR-archive.md`.
@@ -58,8 +64,9 @@ each row) and wait for a yes, because the files are shared.
    record text is unchanged (compare with whitespace normalised).
 7. Find what still writes or loads the old layout: grep the agent files, project skills,
    commands and docs for the old file names and formats (for example "append to
-   DECISIONS.md", a decision-log section in `CLAUDE.md`). List each hit with a proposed
-   edit that points it to this skill, and apply after a yes. Leave dated plans and accepted
+   DECISIONS.md", a decision-log section in `CLAUDE.md`, a doc that defines the old format).
+   List each hit with a proposed edit that points it to this skill (in a format doc, replace
+   the format part with a pointer), and apply after a yes. Leave dated plans and accepted
    records of other logs alone. Format only the new files: running a formatter on an
    existing doc reflows unrelated lines.
 
@@ -73,7 +80,7 @@ any agent that reads `AGENTS.md` and `.agents/skills/`.
 
 1. Run `setup.py --check`. If it prints `WARN ... differ`, someone edited a copy: show the
    diff and ask which edits to keep, because the update overwrites both copies.
-2. Run `npx skills update -p` and show the diff of the skill folders.
+2. Run `npx skills update -p arch-recs` and show the diff of the skill folders.
 3. Run `setup.py` so the instructions block matches the new version.
 
 `npx skills check` does not report local edits to a copy, which is why step 1 exists.

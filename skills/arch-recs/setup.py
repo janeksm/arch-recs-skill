@@ -115,7 +115,8 @@ def main(argv):
               "re-run with --tools claude,codex naming the tools your team uses", file=sys.stderr)
         return 2
 
-    copies = [TOOLS[t]["copy"] for t in tools if (root / TOOLS[t]["copy"] / "SKILL.md").is_file()]
+    copies = [TOOLS[t]["copy"] for t in tools
+              if all((root / TOOLS[t]["copy"] / f).is_file() for f in ("SKILL.md", "check.py"))]
     check_path = next((c for c in (TOOLS["codex"]["copy"], TOOLS["claude"]["copy"]) if c in copies),
                       TOOLS[tools[0]]["copy"]) + "/check.py"
     new_block = block(paths, check_path)
@@ -123,12 +124,14 @@ def main(argv):
     try:
         for t in tools:
             file = root / TOOLS[t]["file"]
+            if file.exists() and not file.is_file():
+                raise SetupError(f"{file.name}: exists but is not a file")
             try:
                 text = file.read_bytes().decode("utf-8") if file.is_file() else ""
             except UnicodeDecodeError:
                 raise SetupError(f"{file.name}: not UTF-8 text; convert it first")
             plans.append((file, text, with_block(file.name, text, new_block)))
-        out, problems = list(config_warnings), bool(config_warnings)
+        out, problems, written = list(config_warnings), bool(config_warnings), []
         for file, text, updated in plans:
             if updated == text:
                 out.append(f"OK {file.name}")
@@ -136,7 +139,13 @@ def main(argv):
                 out.append(f"WOULD WRITE {file.name}")
                 problems = True
             else:
-                file.write_bytes(updated.encode("utf-8"))
+                try:
+                    file.write_bytes(updated.encode("utf-8"))
+                except OSError:
+                    for done, before in written:
+                        done.write_bytes(before.encode("utf-8")) if before else done.unlink()
+                    raise
+                written.append((file, text if file.exists() else ""))
                 out.append(f"WROTE {file.name}")
     except (SetupError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
