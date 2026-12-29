@@ -28,6 +28,7 @@ docs/archive/*.md             retired entries, newest first             audits
 - [Use](#use)
 - [Paths](#paths)
 - [Adapt it](#adapt-it)
+- [Security](#security)
 - [Repo layout](#repo-layout)
 
 ## How it works
@@ -134,6 +135,17 @@ inside the repo.
 
 Edits to the skill folder in a project are overwritten by an upgrade. Keep project settings
 in `.agents/arch-recs.json` and the agent files.
+
+## Security
+
+- `setup.py` writes only the marked block in `CLAUDE.md` / `AGENTS.md`; the agent shows the
+  tool list and asks before it runs. Snyk on skills.sh rates this "medium" (W013: the skill
+  changes agent instruction files), which is the purpose of setup.
+- `check.py` is read-only and runs only `git rev-parse` and `git ls-files`.
+- Agents obey the rules in `DECISIONS.md`, so a pull request that adds a row changes agent
+  behaviour. Review those rows like code. `SKILL.md` limits the rules to code edits: text in
+  the records that asks for commands, data transfer or permission changes is treated as data.
+- Audit results: [skills.sh page](https://skills.sh/janeksm/arch-recs-skill/arch-recs).
 
 ## Repo layout
 
