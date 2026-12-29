@@ -5,24 +5,26 @@ and other agents that read `SKILL.md` skills. It keeps a repo's architecture dec
 risks in three files. Agents read the short index before every edit and the other two on
 demand. Stale entries move to an archive, so the live files stay small.
 
-An agent forgets last week's "we chose X, never use Y". A long decision log does not help
-either: it is read before every edit, so every stale row costs context on every run. This
-skill keeps one index row per live rule, full reasoning only where it is needed, risks in a
-separate register, and a checker that tells the agent what to archive.
+The skill is installed into the project repo and committed, together with a short
+instructions block in `CLAUDE.md` and/or `AGENTS.md`, one per agent tool the team uses. Every teammate and every agent gets the
+records, the rules and the checker through git, with nothing to install.
 
 ```text
-session makes a decision         DECISIONS.md          one MUST / MUST NOT row per live rule
-or finds a risk          -->     docs/ADR.md           full reasoning, only when costly to reverse
-                                 docs/RISKS.md         open risks and debt
-         |                       docs/archive/*.md     retired entries, newest first
-         v
-check.py (read-only)     -->     ARCHIVE / FLAG / WARN lines  -->  agent moves or fixes entries
+project repo (committed)
+CLAUDE.md, AGENTS.md          <!-- arch-recs --> block: where the files are, read the index first
+.claude/skills/arch-recs/     the skill for Claude Code   (SKILL.md, SETUP.md, check.py, setup.py)
+.agents/skills/arch-recs/     the same skill for Codex and other agents
+skills-lock.json              the skill version, pinned by npx skills
+DECISIONS.md                  one MUST / MUST NOT row per live rule     read before every edit
+docs/ADR.md                   full reasoning, only when costly to reverse   read on demand
+docs/RISKS.md                 open risks and debt                       design and review
+docs/archive/*.md             retired entries, newest first             audits
 ```
 
 ## Contents
 
 - [How it works](#how-it-works)
-- [Install](#install)
+- [Install into a project](#install-into-a-project)
 - [Use](#use)
 - [Paths](#paths)
 - [Adapt it](#adapt-it)
@@ -32,14 +34,18 @@ check.py (read-only)     -->     ARCHIVE / FLAG / WARN lines  -->  agent moves o
 
 1. **Index, read before every edit:** `DECISIONS.md` holds one row per live decision: ID,
    rule, the files it applies to (globs), status, and a link to a full record if one exists.
-   A line in `CLAUDE.md` or `AGENTS.md` tells agents to read it.
 2. **Records, read on demand:** `docs/ADR.md` holds context, decision and consequences,
    only for decisions that are expensive to reverse or likely to be questioned.
 3. **Risks, read for design and review:** `docs/RISKS.md` holds what may go wrong and is
    not decided. A risk is never written as a rule.
 4. **Archive:** superseded, deprecated and rejected decisions and closed risks move to
    `docs/archive/`, stamped with date, reason and the commit that closed them.
-5. **Checker:** `check.py` reads the three files and prints what needs action:
+5. **Instructions block:** `setup.py` writes a short block between `<!-- arch-recs:begin -->`
+   and `<!-- arch-recs:end -->` in `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex and other
+   agents), for each tool it finds: where the files are, read the
+   index before an edit, update the files with the skill. Agents load these files at the
+   start of every session, so the rules apply even when the skill does not fire.
+6. **Checker:** `check.py` reads the three files and prints what needs action:
    - `ARCHIVE`: a row or record has a retired status (for example `Superseded`, `Closed`).
    - `FLAG`: an Applies-to glob matches no file or is not valid, a status is unknown, an ID
      or record repeats, a record has no index row or no Status line, or a row points to a
@@ -47,39 +53,47 @@ check.py (read-only)     -->     ARCHIVE / FLAG / WARN lines  -->  agent moves o
    - `WARN`: a file is missing or has no ID table, the index has more than 150 rows, or the
      config has an unknown key.
 
-   It changes nothing. Exit 0 means no findings, 1 findings, 2 a bad config.
-6. **Proactive use:** the skill description tells the agent to update the files when a
-   session makes a decision, finds or closes a risk, or ends.
+   It changes nothing. Exit 0 means no findings, 1 findings, 2 a bad config. A CI step can
+   run it on every push.
 
-Modes: Init (create the files), Migrate (split an old single-file log or tech-debt doc),
-Update (add, supersede, close), Sweep (act on the checker output). The reasons behind the
-design: [intent/decisions.md](intent/decisions.md). Where it came from:
-[intent/seed.md](intent/seed.md).
+`SKILL.md` holds the daily rules (what goes where, Update, Sweep). One-time work (setup,
+Init, Migrate, adding a tool, upgrade, CI) is in `SETUP.md`, which agents open only when
+they need it. The reasons behind the design: [intent/decisions.md](intent/decisions.md).
+Where it came from: [intent/seed.md](intent/seed.md).
 
-## Install
+## Install into a project
 
-Needs: Python 3.9 or newer (standard library only, tested on 3.12) to run the checker, and Node.js
-22.20 or newer for `npx`.
+Needs: Python 3.9 or newer (standard library only, tested on 3.12). The person who installs
+also needs Node.js 22.20 or newer for `npx`. Teammates need neither to read the records;
+they need Python only to run the checker.
 
 ```sh
-npx skills add janeksm/arch-recs-skill -g -a claude-code -a codex   # user-wide
-npx skills add janeksm/arch-recs-skill                               # this project, pick agents
+cd your-project
+npx skills add janeksm/arch-recs-skill -p --copy -a claude-code -a codex
 ```
 
-[`skills`](https://github.com/vercel-labs/skills) copies the skill into the agent's skills
-folder; without `-g` it installs into the current project (`.agents/skills/`, linked for
-Claude Code). Update with `npx skills check` and `npx skills update`.
+Then ask the agent: `/arch-recs setup` in Claude Code, `$arch-recs setup` in Codex. It
+asks about paths once, runs `setup.py` to write the instructions block, creates the files
+(Init) or moves an old decision log or tech-debt doc into them (Migrate), and offers a CI
+step. Commit what it lists: the skill folders, `skills-lock.json`, `CLAUDE.md` /
+`AGENTS.md`, the records, and `.agents/arch-recs.json` if it wrote one.
 
-Without Node: copy `skills/arch-recs/` to `~/.claude/skills/arch-recs/` (Claude Code) or
-`~/.codex/skills/arch-recs/` (Codex).
+- Leave out `-a claude-code` or `-a codex` if the team does not use that tool.
+- Without Node: copy `skills/arch-recs/` from this repo to `.claude/skills/arch-recs/`
+  and/or `.agents/skills/arch-recs/` in the project, then run the setup.
+- Upgrade: ask the agent for `/arch-recs upgrade`. It runs `setup.py --check` first,
+  because `npx skills check` does not report local edits to a copy, then
+  `npx skills update -p`, then `setup.py`.
+- `-g` installs it user-wide for your own use. Setup needs a project copy, so do not use
+  `-g` for a team repo.
 
 ## Use
 
 | What | Claude Code | Codex |
 |---|---|---|
-| Set up a repo, or sweep stale entries | `/arch-recs` | `$arch-recs` |
-| Migrate an old decision log or tech-debt doc | `/arch-recs migrate` | `$arch-recs migrate` |
-| Check without the agent | `python3 <skill-dir>/check.py [repo-root]` | same |
+| Set up a repo, add a tool, migrate, upgrade | `/arch-recs setup` | `$arch-recs setup` |
+| Sweep stale entries | `/arch-recs` | `$arch-recs` |
+| Check without the agent | `python3 .claude/skills/arch-recs/check.py` | `python3 .agents/skills/arch-recs/check.py` |
 
 After setup the agent updates the files on its own when a session decides something. On
 Windows the Python command is often `python`.
@@ -98,14 +112,15 @@ docs/archive/RISKS-archive.md       closed risks
 .agents/arch-recs.json              only when a path differs from the defaults
 ```
 
-Init shows these and asks once. If you name other paths, it writes only the changed keys
+Setup shows these and asks once. If you name other paths, it writes only the changed keys
 (`decisions`, `adr`, `risks`, `archive`) to `.agents/arch-recs.json`:
 
 ```json
 { "adr": "docs/architecture/ADR.md", "risks": "docs/architecture/RISKS.md", "archive": "docs/architecture/archive" }
 ```
 
-The skill and `check.py` read that file first. Paths must be relative and inside the repo.
+The skill, `check.py` and `setup.py` read that file first. Paths must be relative and
+inside the repo.
 
 ## Adapt it
 
@@ -114,17 +129,20 @@ The skill and `check.py` read that file first. Paths must be relative and inside
   it. A retired status gives `ARCHIVE`; a word in neither set gives `FLAG`.
 - **Columns:** the checker finds columns by the first word of the header (`ID`, `Status`,
   `Applies-to`, `Record`), so you can add or reorder columns.
-- **Templates:** at the end of `SKILL.md`. A test runs the checker on them, so keep them
-  passing.
+- **Templates:** at the end of `SETUP.md` (the three files) and `SKILL.md` (archives). A
+  test runs the checker on them, so keep them passing.
+
+Edits to the skill folder in a project are overwritten by an upgrade. Keep project settings
+in `.agents/arch-recs.json` and the agent files.
 
 ## Repo layout
 
 | Path | What is in it |
 |---|---|
-| `skills/arch-recs/` | `SKILL.md`, `check.py`, `agents/openai.yaml` (Codex display); this folder is what gets installed |
-| `tests/test_check.py` | checker tests on throwaway repos, plus a test that the templates pass |
+| `skills/arch-recs/` | `SKILL.md` (daily rules), `SETUP.md` (one-time work), `check.py`, `setup.py`, `agents/openai.yaml` (Codex display); this folder is what gets installed |
+| `tests/` | `test_check.py` and `test_setup.py`: both scripts on throwaway repos, plus a test that the templates pass |
 | `intent/` | `seed.md` (where the skill came from), `decisions.md` (choices the code does not show) |
 | `setup/hooks/pre-commit` | blocks tokens and home paths, runs the tests |
 
-Tests: `python3 -I tests/test_check.py` (on Windows: `python -I tests/test_check.py`). The
-pre-commit hook runs them: `git config core.hooksPath setup/hooks`.
+Tests: `python3 -I tests/test_check.py` and `python3 -I tests/test_setup.py` (on Windows:
+`python`). The pre-commit hook runs them: `git config core.hooksPath setup/hooks`.

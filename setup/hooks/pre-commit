@@ -20,5 +20,5 @@ if [ -s "$tmp/files" ]; then
   if [ -s "$tmp/err" ]; then cat "$tmp/err"; echo "pre-commit: scan failed"; exit 1; fi
   if [ -s "$tmp/hits" ]; then cat "$tmp/hits"; echo "pre-commit: token, key or home path above; remove it"; exit 1; fi
 fi
-(cd "$tmp/snap" && $py -I tests/test_check.py >/dev/null 2>&1) || {
-  echo "pre-commit: tests fail on the staged code, run: $py -I tests/test_check.py"; exit 1; }
+(cd "$tmp/snap" && $py -I tests/test_check.py >/dev/null 2>&1 && $py -I tests/test_setup.py >/dev/null 2>&1) || {
+  echo "pre-commit: tests fail on the staged code, run: $py -I tests/test_check.py; $py -I tests/test_setup.py"; exit 1; }

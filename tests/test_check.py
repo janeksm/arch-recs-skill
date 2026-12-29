@@ -10,7 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CHECK = REPO / "skills" / "arch-recs" / "check.py"
-SKILL = REPO / "skills" / "arch-recs" / "SKILL.md"
+SETUP = REPO / "skills" / "arch-recs" / "SETUP.md"
 
 DEC_HEAD = (
     "# Decisions\n\n"
@@ -86,11 +86,11 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_skill_templates_pass_the_check(self):
-        text = SKILL.read_text(encoding="utf-8")
+        text = SETUP.read_text(encoding="utf-8")
         files = {}
         for name in ("DECISIONS.md", "docs/ADR.md", "docs/RISKS.md"):
             m = re.search(r"^### " + re.escape(name) + r"\n\n```markdown\n(.*?)^```$", text, re.S | re.M)
-            self.assertIsNotNone(m, f"template for {name} not found in SKILL.md")
+            self.assertIsNotNone(m, f"template for {name} not found in SETUP.md")
             files[name] = m.group(1)
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [])

@@ -1,0 +1,235 @@
+"""Tests for skills/arch-recs/setup.py. Run: python -I tests/test_setup.py"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SETUP = Path(__file__).resolve().parent.parent / "skills" / "arch-recs" / "setup.py"
+BEGIN, END = "<!-- arch-recs:begin -->", "<!-- arch-recs:end -->"
+CLAUDE_COPY, CODEX_COPY = ".claude/skills/arch-recs", ".agents/skills/arch-recs"
+
+
+class SetupTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "repo"
+        self.root.mkdir()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env["GIT_CEILING_DIRECTORIES"] = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, files):
+        for name, text in files.items():
+            p = self.root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(text.encode("utf-8"))
+
+    def copy(self, where, text="skill"):
+        self.put({f"{where}/SKILL.md": text, f"{where}/check.py": "pass\n"})
+
+    def read(self, name):
+        return (self.root / name).read_bytes().decode("utf-8")
+
+    def run_setup(self, *args):
+        r = subprocess.run([sys.executable, "-I", str(SETUP), str(self.root), *args],
+                           capture_output=True, text=True, env=self.env, cwd=self.tmp.name)
+        return r.returncode, r.stdout.splitlines(), r.stderr
+
+    def test_claude_only(self):
+        self.put({"CLAUDE.md": "# Project\n\nKeep tests green.\n"})
+        self.copy(CLAUDE_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines, ["WROTE CLAUDE.md"])
+        self.assertEqual(code, 0)
+        text = self.read("CLAUDE.md")
+        self.assertTrue(text.startswith("# Project\n\nKeep tests green.\n\n" + BEGIN + "\n"))
+        self.assertTrue(text.endswith(END + "\n"))
+        self.assertIn("read `DECISIONS.md` and obey", text)
+        self.assertIn("python3 .claude/skills/arch-recs/check.py", text)
+        self.assertFalse((self.root / "AGENTS.md").exists())
+
+    def test_codex_only(self):
+        self.put({"AGENTS.md": "# Agents\n"})
+        self.copy(CODEX_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines, ["WROTE AGENTS.md"])
+        self.assertIn("python3 .agents/skills/arch-recs/check.py", self.read("AGENTS.md"))
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_both_tools(self):
+        self.put({"CLAUDE.md": "c\n", "AGENTS.md": "a\n"})
+        self.copy(CLAUDE_COPY)
+        self.copy(CODEX_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines, ["WROTE CLAUDE.md", "WROTE AGENTS.md"])
+        self.assertEqual(code, 0)
+        self.assertIn("python3 .agents/skills/arch-recs/check.py", self.read("CLAUDE.md"))
+
+    def test_claude_folder_without_claude_md_creates_it(self):
+        self.copy(CLAUDE_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines, ["WROTE CLAUDE.md"])
+        self.assertTrue(self.read("CLAUDE.md").startswith(BEGIN))
+
+    def test_installed_copy_counts_as_a_tool(self):
+        self.put({"CLAUDE.md": "c\n"})
+        self.copy(CLAUDE_COPY)
+        self.copy(CODEX_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines, ["WROTE CLAUDE.md", "WROTE AGENTS.md"])
+        self.assertEqual(code, 0)
+
+    def test_no_tool_found_exits_2(self):
+        code, lines, err = self.run_setup()
+        self.assertEqual(code, 2)
+        self.assertIn("--tools", err)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_tools_flag_adds_a_tool_and_reports_missing_copy(self):
+        self.put({"CLAUDE.md": "c\n"})
+        self.copy(CLAUDE_COPY)
+        code, lines, _ = self.run_setup("--tools", "claude,codex")
+        self.assertEqual(lines, [
+            "WROTE CLAUDE.md",
+            "WROTE AGENTS.md",
+            "MISSING .agents/skills/arch-recs: run npx skills add janeksm/arch-recs-skill -p --copy -a codex",
+        ])
+        self.assertEqual(code, 1)
+
+    def test_bad_tools_flag_exits_2(self):
+        code, lines, err = self.run_setup("--tools", "cursor")
+        self.assertEqual(code, 2)
+
+    def test_second_run_changes_nothing(self):
+        self.put({"CLAUDE.md": "c\n"})
+        self.copy(CLAUDE_COPY)
+        self.run_setup()
+        before = self.read("CLAUDE.md")
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines, ["OK CLAUDE.md"])
+        self.assertEqual(self.read("CLAUDE.md"), before)
+        self.assertEqual(code, 0)
+
+    def test_old_block_replaced_rest_kept(self):
+        self.put({"CLAUDE.md": f"top\n\n{BEGIN}\nold rule\n{END}\n\nbottom\n"})
+        self.copy(CLAUDE_COPY)
+        self.run_setup()
+        text = self.read("CLAUDE.md")
+        self.assertTrue(text.startswith(f"top\n\n{BEGIN}\n"))
+        self.assertTrue(text.endswith(f"{END}\n\nbottom\n"))
+        self.assertNotIn("old rule", text)
+        self.assertEqual(text.count(BEGIN), 1)
+
+    def test_configured_paths_in_block(self):
+        self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json": '{"adr": "arch/ADR.md", "risks": "arch/RISKS.md"}'})
+        self.copy(CLAUDE_COPY)
+        self.run_setup()
+        text = self.read("CLAUDE.md")
+        self.assertIn("arch/ADR.md", text)
+        self.assertIn("arch/RISKS.md", text)
+        self.assertNotIn("docs/ADR.md", text)
+
+    def test_crlf_kept(self):
+        self.put({"CLAUDE.md": "a\r\nb\r\n"})
+        self.copy(CLAUDE_COPY)
+        self.run_setup()
+        text = self.read("CLAUDE.md")
+        self.assertNotIn("\n", text.replace("\r\n", ""))
+        self.assertIn(BEGIN + "\r\n", text)
+
+    def test_check_flag_writes_nothing(self):
+        self.put({"CLAUDE.md": "c\n"})
+        self.copy(CLAUDE_COPY)
+        code, lines, _ = self.run_setup("--check")
+        self.assertEqual(lines, ["WOULD WRITE CLAUDE.md"])
+        self.assertEqual(code, 1)
+        self.assertEqual(self.read("CLAUDE.md"), "c\n")
+
+    def test_copies_that_differ_warn(self):
+        self.put({"CLAUDE.md": "c\n", "AGENTS.md": "a\n"})
+        self.copy(CLAUDE_COPY, "edited")
+        self.copy(CODEX_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines[-1], "WARN .claude/skills/arch-recs and .agents/skills/arch-recs differ: SKILL.md")
+        self.assertEqual(code, 1)
+
+    def test_python_cache_is_not_a_difference_and_not_written(self):
+        cache = SETUP.parent / "__pycache__"
+        for f in cache.glob("*"):
+            f.unlink()
+        if cache.exists():
+            cache.rmdir()
+        self.put({"CLAUDE.md": "c\n", "AGENTS.md": "a\n", f"{CODEX_COPY}/__pycache__/check.cpython-312.pyc": "x"})
+        self.copy(CLAUDE_COPY)
+        self.copy(CODEX_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(code, 0, lines)
+        self.assertFalse(cache.exists())
+
+    def test_broken_markers_exit_2_and_write_nothing(self):
+        cases = [
+            f"top\n{BEGIN}\nmine\n",
+            f"{END}\nmid\n{BEGIN}\nx\n",
+            f"{BEGIN}\na\n{END}\n{BEGIN}\nb\n{END}\n",
+        ]
+        for text in cases:
+            with self.subTest(text=text):
+                self.put({"CLAUDE.md": text, "AGENTS.md": "a\n"})
+                self.copy(CLAUDE_COPY)
+                self.copy(CODEX_COPY)
+                code, lines, err = self.run_setup()
+                self.assertEqual(code, 2)
+                self.assertIn("CLAUDE.md", err)
+                self.assertEqual(self.read("CLAUDE.md"), text)
+                self.assertEqual(self.read("AGENTS.md"), "a\n")
+
+    def test_markers_quoted_in_prose_are_not_the_block(self):
+        text = f"Write the block between {BEGIN} and {END} markers.\n"
+        self.put({"CLAUDE.md": text})
+        self.copy(CLAUDE_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(code, 0)
+        self.assertTrue(self.read("CLAUDE.md").startswith(text + "\n" + BEGIN + "\n"))
+
+    def test_unreadable_file_exits_2_before_any_write(self):
+        self.put({"CLAUDE.md": "c\n"})
+        (self.root / "AGENTS.md").write_bytes(b"\xff\xfe bad")
+        self.copy(CLAUDE_COPY)
+        self.copy(CODEX_COPY)
+        code, lines, err = self.run_setup()
+        self.assertEqual(code, 2)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.read("CLAUDE.md"), "c\n")
+
+    def test_missing_root_exits_2(self):
+        r = subprocess.run([sys.executable, "-I", str(SETUP), str(self.root / "nope"), "--tools", "claude"],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_config_warning_is_reported(self):
+        self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json": '{"adrr": "x.md"}'})
+        self.copy(CLAUDE_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertIn("WARN .agents/arch-recs.json unknown key 'adrr'", lines)
+        self.assertEqual(code, 1)
+
+    def test_tools_accepts_npx_agent_names(self):
+        self.copy(CLAUDE_COPY)
+        code, lines, _ = self.run_setup("--tools", "claude-code")
+        self.assertEqual(lines, ["WROTE CLAUDE.md"])
+
+    def test_bad_config_exits_2(self):
+        self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json": "{"})
+        self.copy(CLAUDE_COPY)
+        code, lines, err = self.run_setup()
+        self.assertEqual(code, 2)
+        self.assertEqual(self.read("CLAUDE.md"), "c\n")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

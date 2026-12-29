@@ -8,11 +8,30 @@ Choices that the code does not show, with the reason.
 - **Checker in Python, not bash.** The seed's bash used GNU sed features (`\x01` escapes,
   branch loops) that break on macOS, and on Windows it needed Git Bash. Python 3 with the
   standard library runs the same on all three.
-- **Install through `npx skills`.** It installs into Claude Code, Codex and many other
-  agents, and handles updates. A custom installer would cover two agents and need its own
-  tests. The README keeps a copy-the-folder fallback for machines without Node.
-- **Tests outside the skill folder.** `npx skills` installs the whole skill folder, so
-  `tests/` stays at the repo root and is not installed.
+- **The skill lives in the project repo, not on one machine.** Teammates get the records,
+  the rules and the checker through git. A global install reaches only the person who made
+  it, and the records were not discoverable without it.
+- **Installed with `npx skills add -p --copy`.** It writes real copies to `.claude/skills/`
+  (Claude Code reads only that) and `.agents/skills/` (Codex and other agents), and pins the
+  version in `skills-lock.json`. Copies, not links, because a symlink breaks on Windows
+  checkouts. A custom installer would repeat that work.
+- **`setup.py` checks that the two copies match.** `npx skills check` reported "up to date"
+  after a copy was edited by hand, so drift between the copies would go unnoticed.
+- **An instructions block in `CLAUDE.md` and `AGENTS.md`.** Agents load these files every
+  session, so the "read the index before an edit" rule holds even when the skill does not
+  fire. Codex 0.176+ leaves skill descriptions out of the model's first skill list by
+  default. The block sits between markers, so a re-run replaces only those lines. Each tool
+  gets its own file, because Claude Code reads `CLAUDE.md` and Codex reads `AGENTS.md`.
+- **Tools found from project files, then confirmed.** npx picks the agent it runs inside,
+  not the ones the team uses. `setup.py` looks for `CLAUDE.md`, `.claude/`, `AGENTS.md`,
+  `.codex/` and the `.agents/skills/` copy (npx writes it only for Codex and other
+  `AGENTS.md` agents); the agent asks whether teammates use other tools before it writes.
+- **One-time work in `SETUP.md`.** `SKILL.md` is read in full each time the skill fires.
+  Setup, Init, Migrate, upgrade and CI are rare, so they wait in a file agents open on demand.
+- **CI is optional.** It is the only check that does not depend on an agent, but not every
+  repo has a pipeline.
+- **Tests outside the skill folder.** `npx skills` copies the whole skill folder into each
+  project, so `tests/` stays at the repo root.
 - **Config in `.agents/arch-recs.json`, only when a path differs.** Only agents and the
   checker read it, and `.agents/` is where `npx skills` already puts project skills. Repos
   with default paths get no extra file.
