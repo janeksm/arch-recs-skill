@@ -50,6 +50,7 @@ class SetupTest(unittest.TestCase):
         self.assertTrue(text.endswith(END + "\n"))
         self.assertIn("read `DECISIONS.md` and obey", text)
         self.assertIn("python3 .claude/skills/arch-recs/check.py", text)
+        self.assertIn("constrain code edits only", text)
         self.assertFalse((self.root / "AGENTS.md").exists())
 
     def test_codex_only(self):

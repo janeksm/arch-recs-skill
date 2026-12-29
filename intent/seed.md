@@ -20,6 +20,10 @@ spec, not the source.
 ## What changed
 
 - Name `arch-recs`; `RISKS.md` moved to `docs/`.
+- Installed into each project repo and committed, so teammates need no install. `setup.py`
+  writes a marked instructions block into `CLAUDE.md` / `AGENTS.md`. One-time work (setup,
+  Init, Migrate, upgrade, CI) moved from `SKILL.md` to `SETUP.md`.
+- Migrate also handles a dated decision log without IDs.
 - Paths can move per repo through `.agents/arch-recs.json`.
 - Checker rewritten in Python (`check.py`) with tests.
 - Works in Codex too: the checker path is relative to the skill folder, and `AGENTS.md`
