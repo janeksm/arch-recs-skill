@@ -1,0 +1,4 @@
+interface:
+  display_name: "Arch recs"
+  short_description: "Keep a repo's decision index, ADRs and risk register lean"
+  default_prompt: "Use $arch-recs to sweep this repo's decisions and risks."
