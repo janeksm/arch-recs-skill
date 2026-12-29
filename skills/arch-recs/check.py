@@ -57,10 +57,10 @@ def load_paths(root, out):
             continue
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{CONFIG}: '{key}' must be a non-empty path string")
-        path = value.strip().replace("\\", "/")
-        if path.startswith("/") or re.match(r"[A-Za-z]:", path) or ".." in path.split("/"):
+        raw = value.strip().replace("\\", "/")
+        path = re.sub(r"^(\./)+", "", raw).rstrip("/")
+        if raw.startswith("/") or re.match(r"[A-Za-z]:", path) or ".." in path.split("/"):
             raise ConfigError(f"{CONFIG}: '{key}' must be a relative path inside the repo, got '{value}'")
-        path = path.rstrip("/").removeprefix("./")
         if path in ("", "."):
             raise ConfigError(f"{CONFIG}: '{key}' must name a file or folder, got '{value}'")
         paths[key] = path
@@ -73,11 +73,15 @@ def load_paths(root, out):
 def content_lines(text):
     """Lines outside fenced code blocks and HTML comments that start a line, where template and example rows live."""
     text = re.sub(r"^[ \t]*<!--.*?-->", "", text, flags=re.S | re.M)
-    lines, fenced = [], False
+    lines, fence = [], None
     for line in text.splitlines():
-        if re.match(r"\s*(```|~~~)", line):
-            fenced = not fenced
-        elif not fenced:
+        marker = re.match(r"\s*(`{3,}|~{3,})", line)
+        if fence is None and marker:
+            fence = marker.group(1)
+        elif fence and marker and marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence) \
+                and not line.strip().strip(fence[0]):
+            fence = None
+        elif fence is None:
             lines.append(line)
     return lines
 
@@ -97,17 +101,21 @@ def plain(cell):
 
 
 def table(lines, id_pattern):
-    """Rows whose first cell is an ID, as dicts keyed by the first word of each header cell, lower-cased."""
+    """Rows with an ID in the ID column, as dicts keyed by the first word of each header cell, lower-cased."""
     header, rows = None, []
     for line in lines:
         row = cells(line)
         if not row:
             continue
-        first = plain(row[0])
-        if first.lower() == "id":
-            header = [re.split(r"[\s(]", plain(c).lower())[0] for c in row]
-        elif header and re.fullmatch(id_pattern, first):
-            rows.append(dict(zip(header, [first] + row[1:])))
+        names = [re.split(r"[\s(]", plain(c).lower())[0] for c in row]
+        if "id" in names:
+            header = names
+            continue
+        if header:
+            values = dict(zip(header, row))
+            rid = plain(values.get("id", ""))
+            if re.fullmatch(id_pattern, rid):
+                rows.append({**values, "id": rid})
     return header, rows
 
 
@@ -187,7 +195,7 @@ def repo_files(root):
     try:
         listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                                 capture_output=True, check=True).stdout
-        return [f for f in listed.decode("utf-8", "replace").split("\0") if f]
+        return [f for f in listed.decode("utf-8", "replace").split("\0") if f and (root / f).is_file()]
     except (OSError, subprocess.CalledProcessError):
         files = []
         for top, dirs, names in os.walk(root):
@@ -197,17 +205,16 @@ def repo_files(root):
 
 
 def adr_records(lines):
-    """Record ID -> status text from its **Status:** line, or None when it has none."""
-    records, current = {}, None
+    """[ID, status text from its **Status:** line or None] per record heading, in file order."""
+    records = []
     for line in lines:
         heading = re.match(r"#{2,4}\s+(ADR-\d+)\b", line)
         if heading:
-            current = heading.group(1)
-            records[current] = None
+            records.append([heading.group(1), None])
             continue
         status = re.match(r"\s*\*\*Status:\*\*\s*([^|]*)", line)
-        if current and records[current] is None and status:
-            records[current] = status.group(1).strip()
+        if records and records[-1][1] is None and status:
+            records[-1][1] = status.group(1).strip()
     return records
 
 
@@ -224,6 +231,7 @@ def check(root):
             out.append(f"WARN {paths[key]} missing")
     dec, adr, risks = paths["decisions"], paths["adr"], paths["risks"]
     records = adr_records(content_lines(texts["adr"])) if "adr" in texts else None
+    record_ids = {rid for rid, _ in records or []}
 
     index_ids = set()
     if "decisions" in texts:
@@ -247,13 +255,21 @@ def check(root):
                     out.append(f"FLAG {dec} {rid} applies-to '{glob}' is not a valid glob")
                 elif not any(regex.fullmatch(f) for f in files):
                     out.append(f"FLAG {dec} {rid} applies-to '{glob}' matches no file")
-            if column(row, "record").strip("` ") not in ("", "-") and records is not None and rid not in records:
-                out.append(f"FLAG {dec} {rid} record missing in {adr}")
+            record = plain(column(row, "record"))
+            if record not in ("", "-"):
+                if record != adr:
+                    out.append(f"FLAG {dec} {rid} record '{record}' is not {adr}")
+                elif records is not None and rid not in record_ids:
+                    out.append(f"FLAG {dec} {rid} record missing in {adr}")
         if len(rows) > MAX_ROWS:
             out.append(f"WARN {dec} {len(rows)} index rows (limit {MAX_ROWS}): propose merges")
 
     if records is not None:
-        for rid, status in records.items():
+        seen = set()
+        for rid, status in records:
+            if rid in seen:
+                out.append(f"FLAG {adr} {rid} duplicate record")
+            seen.add(rid)
             if status is None:
                 out.append(f"FLAG {adr} {rid} has no Status line")
             elif finding := status_line(adr, rid, status, LIVE_DECISION, RETIRED_DECISION):

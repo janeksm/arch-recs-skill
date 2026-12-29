@@ -184,6 +184,18 @@ class CheckTest(unittest.TestCase):
         code, lines, _ = self.run_check(base(dec))
         self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0002 status 'Deprecated'"])
 
+    def test_id_column_anywhere(self):
+        files = base()
+        files["DECISIONS.md"] = "| Status | ID | Applies-to |\n|---|---|---|\n| Deprecated | ADR-0001 | * |\n"
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0001 status 'Deprecated'"])
+
+    def test_long_fence_holds_short_fence(self):
+        fence4, fence3 = "`" * 4, "`" * 3
+        dec = f"{fence4}\n{fence3}\n{drow(1, 'Rejected')}{fence4}\n" + drow(2, "Deprecated")
+        code, lines, _ = self.run_check(base(dec))
+        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0002 status 'Deprecated'"])
+
     # Applies-to globs
 
     def test_globs_that_match(self):
@@ -227,6 +239,16 @@ class CheckTest(unittest.TestCase):
         code, lines, _ = self.run_check()
         self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0002 applies-to 'build/*.ts' matches no file"])
 
+    def test_git_deleted_tracked_file_is_gone(self):
+        files = base(drow(1, applies="src/old.py"))
+        files["src/old.py"] = ""
+        self.put(files)
+        git(self.root, "init", "-q")
+        git(self.root, "add", "src/old.py")
+        (self.root / "src/old.py").unlink()
+        code, lines, _ = self.run_check()
+        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0001 applies-to 'src/old.py' matches no file"])
+
     def test_default_root_is_git_top_level(self):
         self.put(base())
         (self.root / "src").mkdir()
@@ -252,6 +274,18 @@ class CheckTest(unittest.TestCase):
             "FLAG docs/ADR.md ADR-0007 has no Status line",
             "FLAG docs/ADR.md ADR-0007 has no row in DECISIONS.md",
         ])
+
+    def test_duplicate_records(self):
+        adr = rec(1, "Deprecated") + rec(1)
+        code, lines, _ = self.run_check(base(drow(1, record="docs/ADR.md"), adr))
+        self.assertEqual(self.findings(lines), [
+            "ARCHIVE docs/ADR.md ADR-0001 status 'Deprecated'",
+            "FLAG docs/ADR.md ADR-0001 duplicate record",
+        ])
+
+    def test_record_cell_names_another_file(self):
+        code, lines, _ = self.run_check(base(drow(1, record="missing.md"), rec(1)))
+        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0001 record 'missing.md' is not docs/ADR.md"])
 
     def test_row_points_to_missing_record(self):
         code, lines, _ = self.run_check(base(drow(1, record="docs/ADR.md")))
@@ -287,7 +321,8 @@ class CheckTest(unittest.TestCase):
 
     def test_bad_config_exits_2(self):
         for text in ["{", "[]", '{"adr": "/etc/ADR.md"}', '{"adr": "C:/x/ADR.md"}', '{"adr": "../ADR.md"}', '{"adr": 5}',
-                     '{"adr": "/"}', '{"adr": "."}', '{"adr": "DECISIONS.md"}']:
+                     '{"adr": "/"}', '{"adr": "."}', '{"adr": "DECISIONS.md"}',
+                     '{"adr": "./C:/outside/ADR.md"}', '{"adr": "./../ADR.md"}']:
             with self.subTest(text=text):
                 files = base()
                 files[".agents/arch-recs.json"] = text

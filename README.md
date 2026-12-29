@@ -42,8 +42,8 @@ check.py (read-only)     -->     ARCHIVE / FLAG / WARN lines  -->  agent moves o
 5. **Checker:** `check.py` reads the three files and prints what needs action:
    - `ARCHIVE`: a row or record has a retired status (for example `Superseded`, `Closed`).
    - `FLAG`: an Applies-to glob matches no file or is not valid, a status is unknown, an ID
-     repeats, a record has no index row or no Status line, or a row points to a record that
-     is not there.
+     or record repeats, a record has no index row or no Status line, or a row points to a
+     record that is not there.
    - `WARN`: a file is missing or has no ID table, the index has more than 150 rows, or the
      config has an unknown key.
 

@@ -24,8 +24,9 @@ What goes where:
 - An **ADR** is the full reasoning for a decision. It shares the decision's ID. Write one
   only when the decision is expensive to reverse or will be questioned later.
 - A **risk** is something that may go wrong and is not decided. Never write it as a MUST
-  rule. When a mitigation is agreed, record it as a decision and close the risk. Accepting
-  a risk is also a decision: add the row, then close the risk as `Accepted`.
+  rule. When a mitigation is agreed, record it as a decision and set the risk to
+  `Mitigating`; close it as `Mitigated` when the work is done. Accepting a risk is also a
+  decision: add the row, then close the risk as `Accepted`.
 - A **usage note** (call order, an edge case of a helper, which hook to use for a case) is
   not a decision. It goes in the repo's path-scoped agent rules (`.claude/rules/*.md` whose
   `paths:` cover the code, or a nested `AGENTS.md`), plus a code comment where the gotcha
@@ -121,6 +122,10 @@ Act on the checker output:
 - `FLAG ... has no row`: an orphan record. Restore the row or archive the record.
 - `FLAG ... record missing`: the row points to a record that is not there. Find it in the
   archive or history, or set the Record cell to `-`.
+- `FLAG ... record '<path>' is not <records file>`: set the Record cell to the records path
+  or `-`.
+- `FLAG ... duplicate record`: two records share an ID. Merge them or give one the next
+  free ID.
 - `FLAG ... has no Status line`: add `**Status:**` under the record heading.
 - `WARN ... index rows`: list rules that overlap or could merge into one and ask. Do not
   merge on your own.
