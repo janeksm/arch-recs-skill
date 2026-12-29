@@ -12,16 +12,21 @@ Choices that the code does not show, with the reason.
   the rules and the checker through git. A global install reaches only the person who made
   it, and the records were not discoverable without it.
 - **Installed with `npx skills add -p --copy`.** It writes real copies to `.claude/skills/`
-  (Claude Code reads only that) and `.agents/skills/` (Codex and other agents), and pins the
+  (the folder the [Claude Code skills docs](https://code.claude.com/docs/en/skills) name) and `.agents/skills/` (Codex and other agents), and pins the
   version in `skills-lock.json`. Copies, not links, because a symlink breaks on Windows
   checkouts. A custom installer would repeat that work.
 - **`setup.py` checks that the two copies match.** `npx skills check` reported "up to date"
   after a copy was edited by hand, so drift between the copies would go unnoticed.
 - **An instructions block in `CLAUDE.md` and `AGENTS.md`.** Agents load these files every
   session, so the "read the index before an edit" rule holds even when the skill does not
-  fire. Codex 0.176+ leaves skill descriptions out of the model's first skill list by
-  default. The block sits between markers, so a re-run replaces only those lines. Each tool
-  gets its own file, because Claude Code reads `CLAUDE.md` and Codex reads `AGENTS.md`.
+  fire. Codex CLI 0.176.0+ leaves skill descriptions out of the model's first skill list by
+  default ([Codex skills docs](https://developers.openai.com/codex/skills)). The block sits
+  between markers, so a re-run replaces only those lines.
+- **No new `CLAUDE.md` next to a lone `AGENTS.md`.** Claude Code reads `AGENTS.md` only when
+  the repo has no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md`
+  ([memory docs](https://code.claude.com/docs/en/memory)). A new `CLAUDE.md` would hide every
+  `AGENTS.md` instruction from Claude, so `setup.py` writes only `AGENTS.md` there. An
+  existing `.claude/CLAUDE.md` gets the block instead of a new root file.
 - **Tools found from project files, then confirmed.** npx picks the agent it runs inside,
   not the ones the team uses. `setup.py` looks for `CLAUDE.md`, `.claude/`, `AGENTS.md`,
   `.codex/` and the `.agents/skills/` copy (npx writes it only for Codex and other

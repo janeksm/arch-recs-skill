@@ -43,8 +43,9 @@ docs/archive/*.md             retired entries, newest first             audits
    `docs/archive/`, stamped with date, reason and the commit that closed them.
 5. **Instructions block:** `setup.py` writes a short block between `<!-- arch-recs:begin -->`
    and `<!-- arch-recs:end -->` in `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex and other
-   agents), for each tool it finds: where the files are, read the
-   index before an edit, update the files with the skill. Agents load these files at the
+   agents), for each tool it finds. A repo with only `AGENTS.md` keeps it that way, because
+   Claude Code reads `AGENTS.md` when there is no `CLAUDE.md`. The block says where the files
+   are, to read the index before an edit, and to update the files with the skill. Agents load these files at the
    start of every session, so the rules apply even when the skill does not fire.
 6. **Checker:** `check.py` reads the three files and prints what needs action:
    - `ARCHIVE`: a row or record has a retired status (for example `Superseded`, `Closed`).

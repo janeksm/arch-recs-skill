@@ -84,6 +84,24 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(lines, ["WROTE CLAUDE.md", "WROTE AGENTS.md"])
         self.assertEqual(code, 0)
 
+    def test_agents_md_serves_claude_when_no_claude_md(self):
+        self.put({"AGENTS.md": "a\n"})
+        self.copy(CLAUDE_COPY)
+        self.copy(CODEX_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines, ["SKIP CLAUDE.md: Claude Code reads AGENTS.md when the repo has no CLAUDE.md",
+                                 "WROTE AGENTS.md"])
+        self.assertEqual(code, 0)
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_claude_md_inside_claude_folder(self):
+        self.put({".claude/CLAUDE.md": "c\n"})
+        self.copy(CLAUDE_COPY)
+        code, lines, _ = self.run_setup()
+        self.assertEqual(lines, ["WROTE .claude/CLAUDE.md"])
+        self.assertIn(BEGIN, self.read(".claude/CLAUDE.md"))
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
     def test_no_tool_found_exits_2(self):
         code, lines, err = self.run_setup()
         self.assertEqual(code, 2)
@@ -239,6 +257,21 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertNotIn("Traceback", err)
         self.assertEqual(self.read("CLAUDE.md"), "c\n")
+
+    def test_failed_write_restores_earlier_files(self):
+        import stat
+        self.put({"CLAUDE.md": "", "AGENTS.md": "a\n"})
+        self.copy(CLAUDE_COPY)
+        self.copy(CODEX_COPY)
+        agents = self.root / "AGENTS.md"
+        agents.chmod(stat.S_IREAD)
+        try:
+            code, lines, err = self.run_setup()
+        finally:
+            agents.chmod(stat.S_IREAD | stat.S_IWRITE)
+        self.assertEqual(code, 2)
+        self.assertTrue((self.root / "CLAUDE.md").exists())
+        self.assertEqual(self.read("CLAUDE.md"), "")
 
     def test_bad_config_exits_2(self):
         self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json": "{"})

@@ -4,8 +4,10 @@
 Usage: setup.py [repo-root] [--check] [--tools claude,codex]
   Finds the agent tools from the project: CLAUDE.md or .claude/ for Claude Code; AGENTS.md,
   .codex/ or the .agents/skills/arch-recs copy for Codex and other AGENTS.md agents. --tools names them instead, for a tool the repo does not show yet.
-  Writes or replaces the block between the arch-recs markers in CLAUDE.md and AGENTS.md, using
-  the paths from .agents/arch-recs.json. Reports a missing skill copy and copies that differ.
+  Writes or replaces the block between the arch-recs markers in AGENTS.md and in CLAUDE.md (or
+  .claude/CLAUDE.md), using the paths from .agents/arch-recs.json. A repo with AGENTS.md and no
+  CLAUDE.md gets no new CLAUDE.md, because Claude Code then reads AGENTS.md, and a new CLAUDE.md
+  would hide it. Reports a missing skill copy and copies that differ.
   --check writes nothing.
 Exit 0: done, nothing to fix. Exit 1: a copy is missing or differs, or --check found changes.
 Exit 2: no tool found, broken markers, an unreadable file, or bad config or usage. Nothing is written then.
@@ -61,6 +63,18 @@ def with_block(name, text, new_block):
     if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
         raise SetupError(f"{name}: the arch-recs markers must appear once each, begin before end; fix them by hand")
     return text[:begins[0]] + new_block + text[ends[0]:]
+
+
+def target(root, tool, tools):
+    """The agent file for a tool, or None when Claude Code is served by AGENTS.md."""
+    if tool != "claude":
+        return root / TOOLS[tool]["file"]
+    for candidate in (root / "CLAUDE.md", root / ".claude" / "CLAUDE.md"):
+        if candidate.exists():
+            return candidate
+    if (root / "AGENTS.md").exists() or "codex" in tools:
+        return None
+    return root / "CLAUDE.md"
 
 
 def differing_files(a, b):
@@ -120,10 +134,13 @@ def main(argv):
     check_path = next((c for c in (TOOLS["codex"]["copy"], TOOLS["claude"]["copy"]) if c in copies),
                       TOOLS[tools[0]]["copy"]) + "/check.py"
     new_block = block(paths, check_path)
-    plans = []
+    plans, out = [], []
     try:
         for t in tools:
-            file = root / TOOLS[t]["file"]
+            file = target(root, t, tools)
+            if file is None:
+                out.append("SKIP CLAUDE.md: Claude Code reads AGENTS.md when the repo has no CLAUDE.md")
+                continue
             if file.exists() and not file.is_file():
                 raise SetupError(f"{file.name}: exists but is not a file")
             try:
@@ -131,22 +148,24 @@ def main(argv):
             except UnicodeDecodeError:
                 raise SetupError(f"{file.name}: not UTF-8 text; convert it first")
             plans.append((file, text, with_block(file.name, text, new_block)))
-        out, problems, written = list(config_warnings), bool(config_warnings), []
+        out, problems, written = config_warnings + out, bool(config_warnings), []
         for file, text, updated in plans:
+            name = file.relative_to(root).as_posix()
             if updated == text:
-                out.append(f"OK {file.name}")
+                out.append(f"OK {name}")
             elif check_only:
-                out.append(f"WOULD WRITE {file.name}")
+                out.append(f"WOULD WRITE {name}")
                 problems = True
             else:
+                existed = file.exists()
                 try:
                     file.write_bytes(updated.encode("utf-8"))
                 except OSError:
-                    for done, before in written:
-                        done.write_bytes(before.encode("utf-8")) if before else done.unlink()
+                    for done, before, had in written:
+                        done.write_bytes(before.encode("utf-8")) if had else done.unlink()
                     raise
-                written.append((file, text if file.exists() else ""))
-                out.append(f"WROTE {file.name}")
+                written.append((file, text, existed))
+                out.append(f"WROTE {name}")
     except (SetupError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

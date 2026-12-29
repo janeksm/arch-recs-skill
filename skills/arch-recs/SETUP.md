@@ -14,8 +14,10 @@ with `skills-lock.json` pinning the version.
    name other paths. Write `.agents/arch-recs.json` only with the keys that differ.
 2. **Agent files.** Run `python3 <skill-dir>/setup.py --check [repo-root]`. It finds the
    tools (`CLAUDE.md` or `.claude/`; `AGENTS.md`, `.codex/` or the `.agents/skills/` copy)
-   and prints one agent file per tool: `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex
-   and other agents that read it. Show that list and ask whether the team uses other tools.
+   and prints one agent file per tool: `CLAUDE.md` (or `.claude/CLAUDE.md`) for Claude Code,
+   `AGENTS.md` for Codex and other agents that read it. A repo with `AGENTS.md` and no
+   `CLAUDE.md` gets a `SKIP CLAUDE.md` line: Claude Code reads `AGENTS.md` then, and a new
+   `CLAUDE.md` would hide it. Show that list and ask whether the team uses other tools.
    Then run `setup.py [repo-root]`, adding `--tools claude,codex` (only the ones the team
    uses) when the list was wrong or empty. It writes a short instructions block between
    `<!-- arch-recs:begin -->` and `<!-- arch-recs:end -->` in each file, with the configured
