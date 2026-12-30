@@ -23,7 +23,8 @@ CLAUDE.md, AGENTS.md          <!-- arch-recs --> block: where the files are, rea
 skills-lock.json              the skill version, pinned by npx skills
 DECISIONS.md                  one MUST / MUST NOT row per live rule     planning; binds every edit
 docs/adr/<ID>.md              one record per decision that needs one    planning, by ID
-docs/RISKS.md                 open risks and debt                       planning, design, review
+docs/RISKS.md                 open risks (may go wrong)                 planning, design, review
+docs/DEBT.md                  known debt (shortcuts that exist now)     planning; fixed only when asked
 docs/archive/                 retired entries, newest first             audits
 ```
 
@@ -49,19 +50,22 @@ docs/archive/                 retired entries, newest first             audits
    branches clash only if both pick the same date and slug.
 3. **Risks, read when planning, for design and review:** `docs/RISKS.md` holds what may go wrong and is
    not decided. A risk is never written as a rule.
-4. **Archive:** superseded, deprecated and rejected decisions and closed risks move to
+4. **Debt, read when planning:** `docs/DEBT.md` holds known shortcuts that exist in the code
+   now, with cost, when to fix and owner. Its header tells agents not to fix a row unless the
+   task asks for it. Risk and debt rows name their files in Applies-to, like the index.
+5. **Archive:** superseded, deprecated and rejected decisions, closed risks and paid debt move to
    `docs/archive/`, stamped with date, reason and the commit that closed them.
-5. **Instructions block:** `setup.py` writes a short block between `<!-- arch-recs:begin -->`
+6. **Instructions block:** `setup.py` writes a short block between `<!-- arch-recs:begin -->`
    and `<!-- arch-recs:end -->` in `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex and other
    agents), for each tool it finds. A repo with only `AGENTS.md` keeps it that way, because
    Claude Code reads `AGENTS.md` when there is no `CLAUDE.md`. The block says where the files
    are, to read them when planning a task, and to update them with the skill. Agents load these files at the
    start of every session, so the rules apply even when the skill does not fire.
-6. **Checker:** `check.py` reads the index, the records folder and the risk register and
-   prints what needs action:
+7. **Checker:** `check.py` reads the index, the records folder, the risk register and the
+   debt register and prints what needs action:
    - `ARCHIVE`: a row or record has a retired status (for example `Superseded`, `Closed`).
-   - `FLAG`: an Applies-to glob matches no file or is not valid, a status is unknown, an ID
-     repeats, a record has no index row or no Status line, a row points to a record that is
+   - `FLAG`: an Applies-to glob matches no file or is not valid, a risk or debt row has an
+     empty Applies-to cell, a status is unknown, an ID repeats, a record has no index row or no Status line, a row points to a record that is
      not there or is outside the records folder or named for another ID, or a file in the
      records folder is not named by an ID.
    - `WARN`: a file is missing or has no ID table, the index has more than 150 rows, the
@@ -124,18 +128,20 @@ Defaults, from the repo root:
 ```text
 DECISIONS.md                        index
 docs/adr/<ID>.md                    one record per decision
-docs/RISKS.md                       risks and debt
+docs/RISKS.md                       risks
+docs/DEBT.md                        tech debt
 docs/archive/DECISIONS-archive.md   retired index rows
 docs/archive/adr/<ID>.md            records of retired decisions
 docs/archive/RISKS-archive.md       closed risks
+docs/archive/DEBT-archive.md        paid or closed debt
 .agents/arch-recs.json              only when a path differs from the defaults
 ```
 
 Setup shows these and asks once. If you name other paths, it writes only the changed keys
-(`decisions`, `records`, `risks`, `archive`) to `.agents/arch-recs.json`:
+(`decisions`, `records`, `risks`, `debt`, `archive`) to `.agents/arch-recs.json`:
 
 ```json
-{ "records": "docs/architecture/adr", "risks": "docs/architecture/RISKS.md", "archive": "docs/architecture/archive" }
+{ "records": "docs/architecture/adr", "risks": "docs/architecture/RISKS.md", "debt": "docs/architecture/DEBT.md", "archive": "docs/architecture/archive" }
 ```
 
 The skill, `check.py` and `setup.py` read that file first. Paths must be relative and
@@ -144,11 +150,11 @@ inside the repo. The old key `adr` (one records file) is still read until Upgrad
 ## Adapt it
 
 - **Row limit:** `MAX_ROWS` at the top of `check.py` (150).
-- **Statuses:** `LIVE_DECISION`, `RETIRED_DECISION`, `LIVE_RISK` and `RETIRED_RISK` next to
-  it. A retired status gives `ARCHIVE`; a word in neither set gives `FLAG`.
+- **Statuses:** `LIVE_DECISION`, `RETIRED_DECISION`, `LIVE_RISK`, `RETIRED_RISK`, `LIVE_DEBT`
+  and `RETIRED_DEBT` next to it. A retired status gives `ARCHIVE`; a word in neither set gives `FLAG`.
 - **Columns:** the checker finds columns by the first word of the header (`ID`, `Status`,
   `Applies-to`, `Record`), so you can add or reorder columns.
-- **Templates:** at the end of `SETUP.md` (index, records folder README, record, risks) and
+- **Templates:** at the end of `SETUP.md` (index, records folder README, record, risks, debt) and
   `SKILL.md` (archives). A
   test runs the checker on them, so keep them passing.
 

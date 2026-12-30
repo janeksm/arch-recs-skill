@@ -18,8 +18,18 @@ DEC_HEAD = (
     "|---|---|---|---|---|---|\n"
 )
 RISK_HEAD = (
+    "# Risks\n\n"
+    "| ID | Risk | Applies-to | Likelihood | Impact | Mitigation | Owner | Status | From |\n"
+    "|---|---|---|---|---|---|---|---|---|\n"
+)
+OLD_RISK_HEAD = (
     "# Risks and technical debt\n\n"
     "| ID | Risk or debt | Likelihood | Impact | Mitigation | Owner | Status | From |\n"
+    "|---|---|---|---|---|---|---|---|\n"
+)
+DEBT_HEAD = (
+    "# Technical debt\n\n"
+    "| ID | Debt | Applies-to | Cost | Fix when | Owner | Status | From |\n"
     "|---|---|---|---|---|---|---|---|\n"
 )
 RECORDS_README = "# Decision records\n\nOne file per record.\n"
@@ -43,8 +53,20 @@ def drow(i, status="Accepted", applies="*", record="-", rule="MUST x"):
     return f"| {did(i)} | {rule} | {applies} | {status} | no | {record} |\n"
 
 
-def rrow(i, status="Open"):
+def bid(i):
+    return f"20260101-debt-{i}"
+
+
+def rrow(i, status="Open", applies="*"):
+    return f"| {rid(i)} | thing | {applies} | M | M | fix it | team | {status} | - |\n"
+
+
+def old_rrow(i, status="Open"):
     return f"| {rid(i)} | thing | M | M | fix it | team | {status} | - |\n"
+
+
+def brow(i, status="Open", applies="*"):
+    return f"| {bid(i)} | shortcut | {applies} | M | next release | team | {status} | - |\n"
 
 
 def rec(i, status="Accepted"):
@@ -52,9 +74,10 @@ def rec(i, status="Accepted"):
     return f"# {did(i)} -- title\n\n{line}## Context\n\nc\n"
 
 
-def base(dec="", records=None, risks=""):
+def base(dec="", records=None, risks="", debt=""):
     """Files in the current layout; records maps a decision number to its record status (None: no Status line)."""
-    files = {"DECISIONS.md": DEC_HEAD + dec, "docs/adr/README.md": RECORDS_README, "docs/RISKS.md": RISK_HEAD + risks}
+    files = {"DECISIONS.md": DEC_HEAD + dec, "docs/adr/README.md": RECORDS_README, "docs/RISKS.md": RISK_HEAD + risks,
+             "docs/DEBT.md": DEBT_HEAD + debt}
     for i, status in (records or {}).items():
         files[recpath(i)] = rec(i, status)
     return files
@@ -70,7 +93,8 @@ def legacy_rec(i, status="Accepted"):
 
 
 def legacy_base(dec="", adr="", risks=""):
-    return {"DECISIONS.md": DEC_HEAD + dec, "docs/ADR.md": ADR_HEAD + adr, "docs/RISKS.md": RISK_HEAD + risks}
+    return {"DECISIONS.md": DEC_HEAD + dec, "docs/ADR.md": ADR_HEAD + adr, "docs/RISKS.md": OLD_RISK_HEAD + risks,
+            "docs/DEBT.md": DEBT_HEAD}
 
 
 def git(root, *args):
@@ -108,18 +132,27 @@ class CheckTest(unittest.TestCase):
 
     def test_empty_dir_warns_each_missing_file(self):
         code, lines, _ = self.run_check()
-        self.assertEqual(lines, ["WARN DECISIONS.md missing", "WARN docs/adr missing", "WARN docs/RISKS.md missing"])
+        self.assertEqual(lines, ["WARN DECISIONS.md missing", "WARN docs/adr missing", "WARN docs/RISKS.md missing",
+                                 "WARN docs/DEBT.md missing"])
         self.assertEqual(code, 1)
 
     def test_clean_files_print_only_ok(self):
         code, lines, _ = self.run_check(base())
-        self.assertEqual(lines, ["OK DECISIONS.md 4 lines", "OK docs/adr 0 records", "OK docs/RISKS.md 4 lines"])
+        self.assertEqual(lines, ["OK DECISIONS.md 4 lines", "OK docs/adr 0 records", "OK docs/RISKS.md 4 lines",
+                                 "OK docs/DEBT.md 4 lines"])
         self.assertEqual(code, 0)
+
+    def test_missing_debt_file_warns(self):
+        files = base()
+        del files["docs/DEBT.md"]
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), ["WARN docs/DEBT.md missing"])
+        self.assertEqual(code, 1)
 
     def test_skill_templates_pass_the_check(self):
         text = SETUP.read_text(encoding="utf-8")
         files = {}
-        for name in ("DECISIONS.md", "docs/adr/README.md", "docs/RISKS.md", "docs/adr/<ID>.md"):
+        for name in ("DECISIONS.md", "docs/adr/README.md", "docs/RISKS.md", "docs/DEBT.md", "docs/adr/<ID>.md"):
             m = re.search(r"^### " + re.escape(name) + r"\n\n(?:[^`\n][^\n]*\n\n)?```markdown\n(.*?)^```$", text, re.S | re.M)
             self.assertIsNotNone(m, f"template for {name} not found in SETUP.md")
             files[name] = m.group(1)
@@ -127,9 +160,20 @@ class CheckTest(unittest.TestCase):
         record = files.pop("docs/adr/<ID>.md").replace("<ID>", did(1)).replace("<date>", "2026-01-01")
         files[recpath(1)] = record.replace("<globs>", "*")
         files["DECISIONS.md"] += drow(1, record=recpath(1))
+        files["docs/RISKS.md"] = files["docs/RISKS.md"].replace("|\n\n## Details", "|\n" + rrow(1) + "\n## Details")
+        files["docs/DEBT.md"] = files["docs/DEBT.md"].replace("|\n\n## Details", "|\n" + brow(1) + "\n## Details")
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [])
         self.assertEqual(code, 0)
+        self.assertNotIn("or debt", files["docs/RISKS.md"].lower())
+        self.assertTrue(files["docs/RISKS.md"].startswith("# Risks\n"))
+        self.assertIn("| ID | Risk | Applies-to | Likelihood | Impact | Mitigation | Owner | Status | From |\n",
+                      files["docs/RISKS.md"])
+        self.assertIn("| ID | Debt | Applies-to | Cost | Fix when | Owner | Status | From |\n", files["docs/DEBT.md"])
+        self.assertIn("\nKnown debt. Do not fix a row unless the task asks for it.\n", files["docs/DEBT.md"])
+        self.assertIn(rid(1), files["docs/RISKS.md"])
+        self.assertIn(bid(1), files["docs/DEBT.md"])
+        self.assertTrue(all(t.isascii() for t in files.values()))
 
     def test_no_id_table_warns(self):
         files = base()
@@ -147,7 +191,7 @@ class CheckTest(unittest.TestCase):
             "| 20260526-Upper | MUST x | * | Rejected | no | - |\n" \
             "| 20260526-trailing- | MUST x | * | Rejected | no | - |\n" \
             "| 20260526 | MUST x | * | Rejected | no | - |\n"
-        files["docs/RISKS.md"] += "| 20260601-flaky-ci | thing | M | M | fix it | team | Closed | - |\n"
+        files["docs/RISKS.md"] += "| 20260601-flaky-ci | thing | * | M | M | fix it | team | Closed | - |\n"
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [
             "ARCHIVE DECISIONS.md 20260526-csproj-recursive-scan status 'Deprecated'",
@@ -158,11 +202,13 @@ class CheckTest(unittest.TestCase):
     def test_numbered_ids_still_parsed(self):
         files = base()
         files["DECISIONS.md"] += legacy_drow(3, "Deprecated") + legacy_drow(4)
-        files["docs/RISKS.md"] += "| R-007 | thing | M | M | fix it | team | Closed | - |\n"
+        files["docs/RISKS.md"] += "| R-007 | thing | * | M | M | fix it | team | Closed | - |\n"
+        files["docs/DEBT.md"] += "| R-008 | shortcut | * | M | soon | team | Paid | - |\n"
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [
             "ARCHIVE DECISIONS.md ADR-0003 status 'Deprecated'",
             "ARCHIVE docs/RISKS.md R-007 status 'Closed'",
+            "ARCHIVE docs/DEBT.md R-008 status 'Paid'",
         ])
 
     # Status
@@ -190,6 +236,17 @@ class CheckTest(unittest.TestCase):
             f"ARCHIVE docs/RISKS.md {rid(4)} status 'Mitigated'",
             f"ARCHIVE docs/RISKS.md {rid(5)} status 'Accepted'",
             f"ARCHIVE docs/RISKS.md {rid(6)} status 'Closed'",
+        ])
+
+    def test_debt_statuses(self):
+        debt = brow(1) + brow(2, "Paying") + brow(3, "Open (next sprint)") + brow(4, "Paid") + brow(5, "closed") \
+            + brow(6, "Parked") + brow(1)
+        code, lines, _ = self.run_check(base(debt=debt))
+        self.assertEqual(self.findings(lines), [
+            f"ARCHIVE docs/DEBT.md {bid(4)} status 'Paid'",
+            f"ARCHIVE docs/DEBT.md {bid(5)} status 'closed'",
+            f"FLAG docs/DEBT.md {bid(6)} unknown status 'Parked'",
+            f"FLAG docs/DEBT.md {bid(1)} duplicate ID",
         ])
 
     def test_crlf_files(self):
@@ -295,6 +352,34 @@ class CheckTest(unittest.TestCase):
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(2)} applies-to 'src/a|b.ts' matches no file"])
 
+    def test_risk_and_debt_applies_to(self):
+        cases = [("src/x.ts", "Open"), ("gone/*.py", "Open"), ("{a", "Open"), ("", "Open"), ("-", "Open"), ("*", "Open"),
+                 ("``", "Open"), ("gone.py", "Closed"), ("", "Closed")]
+        risks = "".join(rrow(i, s, a) for i, (a, s) in enumerate(cases, start=1))
+        debt = "".join(brow(i, s.replace("Closed", "Paid"), a) for i, (a, s) in enumerate(cases, start=1))
+        files = base(risks=risks, debt=debt)
+        files["src/x.ts"] = ""
+        code, lines, _ = self.run_check(files)
+        expected = []
+        for file, ident, closed in (("docs/RISKS.md", rid, "Closed"), ("docs/DEBT.md", bid, "Paid")):
+            expected += [
+                f"FLAG {file} {ident(2)} applies-to 'gone/*.py' matches no file",
+                f"FLAG {file} {ident(3)} applies-to '{{a' is not a valid glob",
+                f"FLAG {file} {ident(4)} has no Applies-to",
+                f"FLAG {file} {ident(7)} has no Applies-to",
+                f"ARCHIVE {file} {ident(8)} status '{closed}'",
+                f"ARCHIVE {file} {ident(9)} status '{closed}'",
+            ]
+        self.assertEqual(self.findings(lines), expected)
+
+    def test_old_mixed_risks_without_applies_to_pass(self):
+        files = base()
+        files["docs/RISKS.md"] = OLD_RISK_HEAD + old_rrow(1) + old_rrow(2, "Mitigating")
+        files["docs/DEBT.md"] = "# Technical debt\n\n| ID | Debt | Status |\n|---|---|---|\n" + f"| {bid(1)} | x | Open |\n"
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [])
+        self.assertEqual(code, 0)
+
     def test_retired_rows_skip_glob_check(self):
         code, lines, _ = self.run_check(base(drow(1, "Deprecated", applies="gone/*.py")))
         self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(1)} status 'Deprecated'"])
@@ -345,7 +430,7 @@ class CheckTest(unittest.TestCase):
         files = base(drow(2, record=recpath(2)) + drow(1, record=recpath(1)), {2: "Deprecated", 1: "Rejected"})
         code, lines, _ = self.run_check(files)
         self.assertEqual(lines, ["OK DECISIONS.md 6 lines", "OK docs/adr 2 records", "OK docs/RISKS.md 4 lines",
-                                 f"ARCHIVE {recpath(1)} {did(1)} status 'Rejected'",
+                                 "OK docs/DEBT.md 4 lines", f"ARCHIVE {recpath(1)} {did(1)} status 'Rejected'",
                                  f"ARCHIVE {recpath(2)} {did(2)} status 'Deprecated'"])
 
     def test_record_cell_outside_the_records_folder(self):
@@ -404,7 +489,7 @@ class CheckTest(unittest.TestCase):
                             legacy_rec(1) + legacy_rec(2, "Superseded -> ADR-0001"))
         code, lines, _ = self.run_check(files)
         self.assertEqual(lines, ["OK DECISIONS.md 6 lines", "OK docs/ADR.md 12 lines", LEGACY_WARN, "OK docs/RISKS.md 4 lines",
-                                 "ARCHIVE docs/ADR.md ADR-0002 status 'Superseded -> ADR-0001'"])
+                                 "OK docs/DEBT.md 4 lines", "ARCHIVE docs/ADR.md ADR-0002 status 'Superseded -> ADR-0001'"])
         self.assertEqual(code, 1)
 
     def test_old_file_record_checks(self):
@@ -429,7 +514,7 @@ class CheckTest(unittest.TestCase):
         code, lines, _ = self.run_check(files)
         self.assertEqual(lines, ["OK DECISIONS.md 5 lines", "OK arch/ADR.md 7 lines",
                                  "WARN arch/ADR.md is the old single-file layout: Upgrade in SETUP.md splits it into docs/adr/",
-                                 "OK docs/RISKS.md 4 lines"])
+                                 "OK docs/RISKS.md 4 lines", "OK docs/DEBT.md 4 lines"])
 
     def test_records_key_naming_a_file_uses_the_old_parser(self):
         files = legacy_base(legacy_drow(1, record="arch/ADR.md"))
@@ -438,23 +523,27 @@ class CheckTest(unittest.TestCase):
         code, lines, _ = self.run_check(files)
         self.assertEqual(lines, ["OK DECISIONS.md 5 lines", "OK arch/ADR.md 7 lines",
                                  "WARN arch/ADR.md is the old single-file layout: Upgrade in SETUP.md splits it into docs/adr/",
-                                 "OK docs/RISKS.md 4 lines"])
+                                 "OK docs/RISKS.md 4 lines", "OK docs/DEBT.md 4 lines"])
 
     def test_old_file_next_to_records_folder_warns_only(self):
         files = base(drow(1, record=recpath(1)), {1: "Accepted"})
         files["docs/ADR.md"] = ADR_HEAD + legacy_rec(5, "Deprecated")
         code, lines, _ = self.run_check(files)
-        self.assertEqual(lines, ["OK DECISIONS.md 5 lines", "OK docs/adr 1 records", LEGACY_WARN, "OK docs/RISKS.md 4 lines"])
+        self.assertEqual(lines, ["OK DECISIONS.md 5 lines", "OK docs/adr 1 records", LEGACY_WARN, "OK docs/RISKS.md 4 lines",
+                                 "OK docs/DEBT.md 4 lines"])
         self.assertEqual(code, 1)
 
     # Config
 
     def test_config_moves_paths(self):
         files = {"DECISIONS.md": DEC_HEAD, "arch/adr/README.md": RECORDS_README, "arch/RISKS.md": RISK_HEAD + rrow(1, "Closed"),
-                 ".agents/arch-recs.json": json.dumps({"records": "arch/adr/", "risks": "arch\\RISKS.md", "archive": "arch/old/"})}
+                 "arch/DEBT.md": DEBT_HEAD + brow(1, "Paid"),
+                 ".agents/arch-recs.json": json.dumps({"records": "arch/adr/", "risks": "arch\\RISKS.md", "debt": "arch/DEBT.md",
+                                                       "archive": "arch/old/"})}
         code, lines, _ = self.run_check(files)
         self.assertEqual(lines, ["OK DECISIONS.md 4 lines", "OK arch/adr 0 records", "OK arch/RISKS.md 5 lines",
-                                 f"ARCHIVE arch/RISKS.md {rid(1)} status 'Closed'"])
+                                 "OK arch/DEBT.md 5 lines", f"ARCHIVE arch/RISKS.md {rid(1)} status 'Closed'",
+                                 f"ARCHIVE arch/DEBT.md {bid(1)} status 'Paid'"])
 
     def test_config_path_is_normalised(self):
         files = base()
@@ -480,7 +569,10 @@ class CheckTest(unittest.TestCase):
                      '{"records": 5}', '{"records": "/"}', '{"records": "."}', '{"records": "DECISIONS.md"}',
                      '{"records": "./C:/outside/adr"}', '{"records": "./../adr"}', '{"records": "a/../../adr"}',
                      '{"adr": "../ADR.md"}', '{"adr": "DECISIONS.md"}', '{"adr": "docs/ADR.md", "records": "docs/adr"}',
-                     '{"risks": "docs/adr/RISKS.md"}', '{"records": "docs", "risks": "docs/RISKS.md"}']:
+                     '{"risks": "docs/adr/RISKS.md"}', '{"records": "docs", "risks": "docs/RISKS.md"}',
+                     '{"debt": "docs/RISKS.md"}', '{"debt": "DECISIONS.md"}', '{"debt": "docs/adr"}',
+                     '{"debt": "docs/adr/DEBT.md"}', '{"debt": "../DEBT.md"}', '{"debt": ""}',
+                     '{"adr": "docs/DEBT.md"}']:
             with self.subTest(text=text):
                 files = base()
                 files[".agents/arch-recs.json"] = text

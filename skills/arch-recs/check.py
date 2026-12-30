@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only checks for a repo's decision index, decision records and risk register.
+"""Read-only checks for a repo's decision index, decision records, risk register and debt register.
 
 Usage: check.py [repo-root]
   repo-root defaults to the git top level of the current directory, else the current directory.
@@ -8,8 +8,10 @@ Exit 0: no findings. Exit 1: findings. Exit 2: bad config or usage.
 Paths come from .agents/arch-recs.json when it exists; missing keys keep the defaults.
 Records are one file per decision in the records folder, named <ID>.md. The old layout, one
 records file (config key "adr", a "records" path that is a file, or docs/ADR.md with no records
-folder), is still read, with a WARN.
+folder), is still read, with a WARN. A risks or debt table with no Applies-to column (the old
+layout) skips the Applies-to checks.
 """
+import functools
 import json
 import os
 import posixpath
@@ -19,7 +21,8 @@ import sys
 from pathlib import Path
 
 CONFIG = ".agents/arch-recs.json"
-DEFAULTS = {"decisions": "DECISIONS.md", "records": "docs/adr", "risks": "docs/RISKS.md", "archive": "docs/archive"}
+DEFAULTS = {"decisions": "DECISIONS.md", "records": "docs/adr", "risks": "docs/RISKS.md", "debt": "docs/DEBT.md",
+            "archive": "docs/archive"}
 LEGACY_KEY, LEGACY_FILE = "adr", "docs/ADR.md"
 SLUG_ID = r"\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*"
 DECISION_ID = rf"(?:{SLUG_ID}|ADR-\d+)"
@@ -30,6 +33,8 @@ LIVE_DECISION = {"accepted", "proposed"}
 RETIRED_DECISION = {"superseded", "deprecated", "rejected"}
 LIVE_RISK = {"open", "mitigating"}
 RETIRED_RISK = {"mitigated", "accepted", "closed"}
+LIVE_DEBT = {"open", "paying"}
+RETIRED_DEBT = {"paid", "closed"}
 NO_GLOB = {"*", "-"}
 SEPARATOR = re.compile(r"\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
 
@@ -77,11 +82,11 @@ def load_paths(root, out):
         paths[key] = path
     if LEGACY_KEY in data and "records" in data:
         raise ConfigError(f"{CONFIG}: '{LEGACY_KEY}' is the old records file; keep only 'records'")
-    files = [paths["decisions"], paths.get(LEGACY_KEY, paths["records"]), paths["risks"]]
+    files = [paths["decisions"], paths.get(LEGACY_KEY, paths["records"]), paths["risks"], paths["debt"]]
     if len(set(files)) < len(files):
-        raise ConfigError(f"{CONFIG}: decisions, records and risks must be three different paths")
+        raise ConfigError(f"{CONFIG}: decisions, records, risks and debt must be four different paths")
     if LEGACY_KEY not in paths and any(f.startswith(paths["records"] + "/") for f in files):
-        raise ConfigError(f"{CONFIG}: decisions and risks must not be inside the records folder")
+        raise ConfigError(f"{CONFIG}: decisions, risks and debt must not be inside the records folder")
     return paths
 
 
@@ -230,6 +235,39 @@ def repo_files(root):
         return files
 
 
+def glob_findings(file, rid, cell, listed):
+    """FLAG lines for Applies-to globs that are not valid or match none of the files listed() returns."""
+    out = []
+    for glob in split_globs(cell):
+        regex = glob_regex(glob)
+        if regex is None:
+            out.append(f"FLAG {file} {rid} applies-to '{glob}' is not a valid glob")
+        elif not any(regex.fullmatch(f) for f in listed()):
+            out.append(f"FLAG {file} {rid} applies-to '{glob}' matches no file")
+    return out
+
+
+def register_findings(file, text, live, retired, listed):
+    """Findings for a risks or debt table. An empty Applies-to cell is flagged; a table with no
+    Applies-to column at all is the old layout and skips those checks."""
+    header, rows = table(content_lines(text), RISK_ID)
+    out = [] if header else [f"WARN {file} has no table with an ID column"]
+    seen = set()
+    for row in rows:
+        rid = row["id"]
+        if rid in seen:
+            out.append(f"FLAG {file} {rid} duplicate ID")
+        seen.add(rid)
+        finding = status_line(file, rid, column(row, "status"), live, retired)
+        if finding:
+            out.append(finding)
+        elif "applies-to" in header:
+            if not column(row, "applies-to").replace("`", "").strip():
+                out.append(f"FLAG {file} {rid} has no Applies-to")
+            out += glob_findings(file, rid, column(row, "applies-to"), listed)
+    return out
+
+
 def file_records(lines, file):
     """[ID, status text from its **Status:** line or None, file] per record heading of the old single file."""
     records = []
@@ -264,12 +302,13 @@ def folder_records(root, folder):
 def check(root):
     out = []
     paths = load_paths(root, out)
-    dec, risks = paths["decisions"], paths["risks"]
+    dec, risks, debt = paths["decisions"], paths["risks"], paths["debt"]
+    listed = functools.lru_cache(maxsize=None)(lambda: repo_files(root))
     adr, single_file = records_layout(root, paths)
     legacy = adr if single_file else paths.get(LEGACY_KEY, LEGACY_FILE)
     split_to = DEFAULTS["records"] if legacy == paths["records"] else paths["records"]
     texts, records, strays = {}, None, []
-    for key, path in (("decisions", dec), ("records", adr), ("risks", risks)):
+    for key, path in (("decisions", dec), ("records", adr), ("risks", risks), ("debt", debt)):
         file = root / path
         if key == "records" and not single_file:
             if file.is_dir():
@@ -293,7 +332,6 @@ def check(root):
         header, rows = table(content_lines(texts["decisions"]), DECISION_ID)
         if header is None:
             out.append(f"WARN {dec} has no table with an ID column")
-        files = None
         for row in rows:
             rid = row["id"]
             if rid in index_ids:
@@ -303,13 +341,7 @@ def check(root):
             if finding:
                 out.append(finding)
                 continue
-            for glob in split_globs(column(row, "applies-to")):
-                files = repo_files(root) if files is None else files
-                regex = glob_regex(glob)
-                if regex is None:
-                    out.append(f"FLAG {dec} {rid} applies-to '{glob}' is not a valid glob")
-                elif not any(regex.fullmatch(f) for f in files):
-                    out.append(f"FLAG {dec} {rid} applies-to '{glob}' matches no file")
+            out += glob_findings(dec, rid, column(row, "applies-to"), listed)
             link = re.search(r"\]\(([^)]*)\)", column(row, "record"))
             record = link.group(1).strip() if link else plain(column(row, "record"))
             if record in ("", "-"):
@@ -345,16 +377,9 @@ def check(root):
     out += [f"FLAG {file} name is not a record ID" for file in strays]
 
     if "risks" in texts:
-        header, rows = table(content_lines(texts["risks"]), RISK_ID)
-        if header is None:
-            out.append(f"WARN {risks} has no table with an ID column")
-        seen = set()
-        for row in rows:
-            if row["id"] in seen:
-                out.append(f"FLAG {risks} {row['id']} duplicate ID")
-            seen.add(row["id"])
-            if finding := status_line(risks, row["id"], column(row, "status"), LIVE_RISK, RETIRED_RISK):
-                out.append(finding)
+        out += register_findings(risks, texts["risks"], LIVE_RISK, RETIRED_RISK, listed)
+    if "debt" in texts:
+        out += register_findings(debt, texts["debt"], LIVE_DEBT, RETIRED_DEBT, listed)
     return out
 
 

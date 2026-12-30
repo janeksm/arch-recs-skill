@@ -13,8 +13,8 @@ Choices that the code does not show, with the reason.
 - **Code comments name the kind and the ID only** (`// decision: <ID>`). A reason copied
   into comments in several files goes stale when the code changes in one of them; the record
   keeps it once. The kind tells which file to open, because IDs no longer carry it.
-- **Index, records folder and risks, plus archives, not one log.** The index and risks are
-  read when planning each task, so they hold only live entries. Full reasoning is opened by
+- **Index, records folder, risks and debt, plus archives, not one log.** The index, risks and
+  debt are read when planning each task, so they hold only live entries. Full reasoning is opened by
   ID and lives in the records folder.
   Retired entries are kept, not deleted, so audits can still find them.
 - **`DECISIONS.md` is an extra index on top of the decision log.** The standard ADR log is
@@ -76,8 +76,18 @@ Choices that the code does not show, with the reason.
 - **Config in `.agents/arch-recs.json`, only when a path differs.** Only agents and the
   checker read it, and `.agents/` is where `npx skills` already puts project skills. Repos
   with default paths get no extra file.
-- **`RISKS.md` under `docs/`.** It is read when planning, with the index, but it is
-  not a rules file, so it sits with the records under `docs/`.
+- **`RISKS.md` and `DEBT.md` under `docs/`.** They are read when planning, with the index,
+  but they are not rules files, so they sit with the records under `docs/`.
+- **Debt in its own file, not in `RISKS.md`.** A risk is uncertain and needs Likelihood,
+  Impact and a Mitigation; debt is certain and needs a Cost and a Fix when trigger. In one table
+  for both, half the cells of each row are empty or forced. Both files have Applies-to, so debt is still
+  found when a plan touches its files. The header "do not fix a row unless the task asks"
+  stops an agent from paying off debt inside an unrelated task, which grows the diff and the
+  review.
+- **Old risk tables still pass.** A `RISKS.md` with no Applies-to column is the old mixed
+  layout; the check skips the Applies-to checks there, so after an upgrade CI needs only a new
+  `DEBT.md`, not a rewrite of every risk row. Only an empty Applies-to cell in a table that
+  has the column is flagged.
 - **Columns by header name.** Repos add or reorder columns; positional parsing would read
   the wrong cell without an error.
 - **Rows and records inside HTML comments and code fences are ignored.** The risks template keeps

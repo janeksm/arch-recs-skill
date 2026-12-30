@@ -30,7 +30,7 @@ with `skills-lock.json` pinning the version.
 
 ## Init
 
-When the index, the records folder or the risk register is missing. Create the missing
+When the index, the records folder, the risk register or the debt register is missing. Create the missing
 files from the templates below, with the configured paths; never overwrite an existing one.
 The records folder starts with its `README.md` only, because git does not keep an empty
 folder. Create the archive files and `docs/archive/adr/` only on the first archive move.
@@ -39,7 +39,7 @@ folder. Create the archive files and `docs/archive/adr/` only on the first archi
 
 An ID is the date the entry is recorded plus a short slug of its title:
 `YYYYMMDD-short-kebab-title`, lower case, for example `20260526-csproj-recursive-scan`.
-Decisions and risks use the same form; the file a row sits in gives its kind. Two people
+Decisions, risks and debt use the same form; the file a row sits in gives its kind. Two people
 on two branches clash at merge only when both pick the same date and slug. Old numbered
 IDs (`ADR-NNNN`, `R-NNN`) still pass the check until Upgrade converts them.
 
@@ -47,7 +47,7 @@ IDs (`ADR-NNNN`, `R-NNN`) still pass the check until Upgrade converts them.
 
 When old records exist: `DECISIONS.md` holds full records or a dated log (`## <date> -- <title>`
 entries without IDs), `docs/ADR.md` holds every record in one file, `docs/DECISIONS-resolved.md`
-exists (the old adr-log layout), or risks live outside the register (a `docs/tech-debt.md`,
+exists (the old adr-log layout), or risks or debt live outside the registers (a `docs/tech-debt.md`,
 or `RISKS.md` at the repo root from the older arch-records layout). Show the plan (counts
 per move, the new ID for each old one, and the rule text proposed for each row) and wait
 for a yes, because the files are shared.
@@ -72,10 +72,12 @@ for a yes, because the files are shared.
 4. **Archive.** Move superseded, deprecated, rejected and resolved rows to
    `DECISIONS-archive.md` and their records to `docs/archive/adr/<ID>.md`. Split
    `docs/DECISIONS-resolved.md` and an old `ADR-archive.md` the same way.
-5. **Risks.** An existing debt or risk doc becomes the risk register: one row per item, the
-   item's text verbatim under `## Details`, then update its inbound links. Rows that
-   describe debt rather than a rule go there too. A root `RISKS.md` moves to the risks path
-   as is.
+5. **Risks and debt.** A risk is uncertain (it may go wrong); debt is certain (a known
+   shortcut in the code now). An existing tech-debt doc becomes `docs/DEBT.md` and a risk
+   doc becomes `docs/RISKS.md`: one row per item, the item's text verbatim under
+   `## Details`, then update its inbound links. Index rows or records that describe debt
+   rather than a rule go to `docs/DEBT.md` too. A root `RISKS.md` moves to the risks path,
+   then gets the debt split from Upgrade step 5.
 6. **Old IDs everywhere.** Grep the repo for every old ID (`git grep -nwE "ADR-[0-9]+|R-[0-9]{3}"`)
    and replace it with the new ID: code comments, Record and From cells, `Superseded ->`
    statuses, links in docs. Leave dated plans and other teams' logs alone.
@@ -107,6 +109,14 @@ any agent that reads `AGENTS.md` and `.agents/skills/`.
    Migrate steps 1 to 4, 6 and 7 split the records file into `docs/adr/<ID>.md` and give
    every entry a date-slug ID. Ask the user once; on a no, leave the files as they are (the
    check still reads them, with a WARN).
+5. If `check.py` prints `WARN docs/DEBT.md missing`, or `docs/RISKS.md` has no
+   `Applies-to` column (the old mixed register with a `Risk or debt` column), offer the
+   split once: run Init for `docs/DEBT.md`, move each debt row (a known shortcut that exists
+   now) to it with its `## Details` text, and give both tables the new template columns.
+   Fill Applies-to from the files each row names, and Cost from the old Impact. Ask per row
+   only when it is unclear whether it is a risk or debt, or which files it applies to. A
+   moved row keeps its ID and status (`Open`; `Mitigating` becomes `Paying`). On a no,
+   still run Init for `docs/DEBT.md`, so the check passes; the old table still passes too.
 
 `npx skills check` does not report local edits to a copy, which is why step 1 exists.
 Project-specific settings belong in `.agents/arch-recs.json` and the agent files, not in
@@ -149,7 +159,7 @@ arch-recs:
 
 Live decisions every human and agent must obey. When another doc disagrees with an
 Accepted row here, this file wins, and a row wins over its record. Records:
-`docs/adr/<ID>.md`. Risks: `docs/RISKS.md`. Retired rows:
+`docs/adr/<ID>.md`. Risks: `docs/RISKS.md`. Debt: `docs/DEBT.md`. Retired rows:
 `docs/archive/DECISIONS-archive.md`. Maintained with the `arch-recs` skill.
 
 Plan every task against these rules; the plan and every edit obey each rule whose
@@ -207,19 +217,49 @@ One decision per record, at most a page. Name the file with the row's ID.
 ### docs/RISKS.md
 
 ```markdown
-# Risks and technical debt
+# Risks
 
-Open technical risks and debt, highest priority first. Not instructions: do not treat a
-row as a rule. Closed rows: `docs/archive/RISKS-archive.md`. Maintained with the
+Open technical risks, highest priority first: things that may go wrong and are not decided.
+Not instructions: do not treat a row as a rule. Known shortcuts that exist now go to
+`docs/DEBT.md`. Closed rows: `docs/archive/RISKS-archive.md`. Maintained with the
 `arch-recs` skill.
 
+ID: `YYYYMMDD-short-kebab-title`, the date it was recorded.
+Applies-to: globs from the repo root, as in `DECISIONS.md`; `*` means everywhere.
 Likelihood and Impact: `H` | `M` | `L` (`-` = not rated yet). Status: `Open` |
 `Mitigating` (live); `Mitigated` | `Accepted` | `Closed` (archive).
+From: the decision or commit that caused it, or `-`.
 
-| ID | Risk or debt | Likelihood | Impact | Mitigation | Owner | Status | From |
-|---|---|---|---|---|---|---|---|
+| ID | Risk | Applies-to | Likelihood | Impact | Mitigation | Owner | Status | From |
+|---|---|---|---|---|---|---|---|---|
 
 ## Details
 
 <!-- Optional: ### <ID> -- <title>, for a risk that needs more than its row. -->
+```
+
+### docs/DEBT.md
+
+```markdown
+# Technical debt
+
+Known debt. Do not fix a row unless the task asks for it.
+
+Known shortcuts that exist in the code now, highest cost first. Not instructions: do not
+treat a row as a rule. Risks: `docs/RISKS.md`. Paid and closed rows:
+`docs/archive/DEBT-archive.md`. Maintained with the `arch-recs` skill.
+
+ID: `YYYYMMDD-short-kebab-title`, the date it was recorded.
+Applies-to: globs from the repo root, as in `DECISIONS.md`; `*` means everywhere.
+Cost: `H` | `M` | `L` (`-` = not rated yet), what the debt costs the work around it.
+Fix when: the trigger to pay it off, for example `next major version` or `when the file is
+next changed`. Status: `Open` | `Paying` (live); `Paid` | `Closed` (archive).
+From: the decision or commit that caused it, or `-`.
+
+| ID | Debt | Applies-to | Cost | Fix when | Owner | Status | From |
+|---|---|---|---|---|---|---|---|
+
+## Details
+
+<!-- Optional: ### <ID> -- <title>, for debt that needs more than its row. -->
 ```
