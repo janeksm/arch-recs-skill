@@ -22,23 +22,54 @@ RISK_HEAD = (
     "| ID | Risk or debt | Likelihood | Impact | Mitigation | Owner | Status | From |\n"
     "|---|---|---|---|---|---|---|---|\n"
 )
+RECORDS_README = "# Decision records\n\nOne file per record.\n"
 ADR_HEAD = "# Decision records\n\n"
+LEGACY_WARN = "WARN docs/ADR.md is the old single-file layout: Upgrade in SETUP.md splits it into docs/adr/"
+
+
+def did(i):
+    return f"20260101-rule-{i}"
+
+
+def rid(i):
+    return f"20260101-risk-{i}"
+
+
+def recpath(i):
+    return f"docs/adr/{did(i)}.md"
 
 
 def drow(i, status="Accepted", applies="*", record="-", rule="MUST x"):
-    return f"| ADR-{i:04d} | {rule} | {applies} | {status} | no | {record} |\n"
+    return f"| {did(i)} | {rule} | {applies} | {status} | no | {record} |\n"
 
 
 def rrow(i, status="Open"):
-    return f"| R-{i:03d} | thing | M | M | fix it | team | {status} | - |\n"
+    return f"| {rid(i)} | thing | M | M | fix it | team | {status} | - |\n"
 
 
 def rec(i, status="Accepted"):
+    line = f"**Status:** {status} | **Recorded:** 2026-01-01 | **Applies-to:** *\n\n" if status else ""
+    return f"# {did(i)} -- title\n\n{line}## Context\n\nc\n"
+
+
+def base(dec="", records=None, risks=""):
+    """Files in the current layout; records maps a decision number to its record status (None: no Status line)."""
+    files = {"DECISIONS.md": DEC_HEAD + dec, "docs/adr/README.md": RECORDS_README, "docs/RISKS.md": RISK_HEAD + risks}
+    for i, status in (records or {}).items():
+        files[recpath(i)] = rec(i, status)
+    return files
+
+
+def legacy_drow(i, status="Accepted", record="-"):
+    return f"| ADR-{i:04d} | MUST x | * | {status} | no | {record} |\n"
+
+
+def legacy_rec(i, status="Accepted"):
     line = f"**Status:** {status} | **Recorded:** 2026-01-01 | **Applies-to:** *\n" if status else ""
     return f"### ADR-{i:04d} -- title\n{line}\n**Context.** c\n\n"
 
 
-def base(dec="", adr="", risks=""):
+def legacy_base(dec="", adr="", risks=""):
     return {"DECISIONS.md": DEC_HEAD + dec, "docs/ADR.md": ADR_HEAD + adr, "docs/RISKS.md": RISK_HEAD + risks}
 
 
@@ -77,61 +108,93 @@ class CheckTest(unittest.TestCase):
 
     def test_empty_dir_warns_each_missing_file(self):
         code, lines, _ = self.run_check()
-        self.assertEqual(lines, ["WARN DECISIONS.md missing", "WARN docs/ADR.md missing", "WARN docs/RISKS.md missing"])
+        self.assertEqual(lines, ["WARN DECISIONS.md missing", "WARN docs/adr missing", "WARN docs/RISKS.md missing"])
         self.assertEqual(code, 1)
 
     def test_clean_files_print_only_ok(self):
         code, lines, _ = self.run_check(base())
-        self.assertEqual(lines, ["OK DECISIONS.md 4 lines", "OK docs/ADR.md 2 lines", "OK docs/RISKS.md 4 lines"])
+        self.assertEqual(lines, ["OK DECISIONS.md 4 lines", "OK docs/adr 0 records", "OK docs/RISKS.md 4 lines"])
         self.assertEqual(code, 0)
 
     def test_skill_templates_pass_the_check(self):
         text = SETUP.read_text(encoding="utf-8")
         files = {}
-        for name in ("DECISIONS.md", "docs/ADR.md", "docs/RISKS.md"):
-            m = re.search(r"^### " + re.escape(name) + r"\n\n```markdown\n(.*?)^```$", text, re.S | re.M)
+        for name in ("DECISIONS.md", "docs/adr/README.md", "docs/RISKS.md", "docs/adr/<ID>.md"):
+            m = re.search(r"^### " + re.escape(name) + r"\n\n(?:[^`\n][^\n]*\n\n)?```markdown\n(.*?)^```$", text, re.S | re.M)
             self.assertIsNotNone(m, f"template for {name} not found in SETUP.md")
             files[name] = m.group(1)
+        self.assertTrue(files["DECISIONS.md"].isascii() and files["docs/adr/<ID>.md"].isascii())
+        record = files.pop("docs/adr/<ID>.md").replace("<ID>", did(1)).replace("<date>", "2026-01-01")
+        files[recpath(1)] = record.replace("<globs>", "*")
+        files["DECISIONS.md"] += drow(1, record=recpath(1))
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [])
         self.assertEqual(code, 0)
 
     def test_no_id_table_warns(self):
         files = base()
-        files["DECISIONS.md"] = "# Decisions\n\n### ADR-0001 -- old full record\n"
+        files["DECISIONS.md"] = f"# Decisions\n\n### {did(1)} -- old full record\n"
         code, lines, _ = self.run_check(files)
         self.assertIn("WARN DECISIONS.md has no table with an ID column", lines)
+
+    # IDs
+
+    def test_slug_ids_parsed_and_bad_ones_skipped(self):
+        files = base()
+        files["DECISIONS.md"] += "| 20260526-csproj-recursive-scan | MUST x | * | Deprecated | no | - |\n" \
+            "| 20260526-a1-b2 | MUST x | * | Rejected | no | - |\n" \
+            "| 2026052-short-date | MUST x | * | Rejected | no | - |\n" \
+            "| 20260526-Upper | MUST x | * | Rejected | no | - |\n" \
+            "| 20260526-trailing- | MUST x | * | Rejected | no | - |\n" \
+            "| 20260526 | MUST x | * | Rejected | no | - |\n"
+        files["docs/RISKS.md"] += "| 20260601-flaky-ci | thing | M | M | fix it | team | Closed | - |\n"
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [
+            "ARCHIVE DECISIONS.md 20260526-csproj-recursive-scan status 'Deprecated'",
+            "ARCHIVE DECISIONS.md 20260526-a1-b2 status 'Rejected'",
+            "ARCHIVE docs/RISKS.md 20260601-flaky-ci status 'Closed'",
+        ])
+
+    def test_numbered_ids_still_parsed(self):
+        files = base()
+        files["DECISIONS.md"] += legacy_drow(3, "Deprecated") + legacy_drow(4)
+        files["docs/RISKS.md"] += "| R-007 | thing | M | M | fix it | team | Closed | - |\n"
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [
+            "ARCHIVE DECISIONS.md ADR-0003 status 'Deprecated'",
+            "ARCHIVE docs/RISKS.md R-007 status 'Closed'",
+        ])
 
     # Status
 
     def test_decision_statuses(self):
-        dec = drow(1) + drow(2, "Proposed") + drow(3, "Superseded -> ADR-0006") + drow(4, "Deprecated") \
+        dec = drow(1) + drow(2, "Proposed") + drow(3, f"Superseded -> {did(6)}") + drow(4, "Deprecated") \
             + drow(5, "Rejected") + drow(6, "`Accepted`")
         code, lines, _ = self.run_check(base(dec))
         self.assertEqual(self.findings(lines), [
-            "ARCHIVE DECISIONS.md ADR-0003 status 'Superseded -> ADR-0006'",
-            "ARCHIVE DECISIONS.md ADR-0004 status 'Deprecated'",
-            "ARCHIVE DECISIONS.md ADR-0005 status 'Rejected'",
+            f"ARCHIVE DECISIONS.md {did(3)} status 'Superseded -> {did(6)}'",
+            f"ARCHIVE DECISIONS.md {did(4)} status 'Deprecated'",
+            f"ARCHIVE DECISIONS.md {did(5)} status 'Rejected'",
         ])
 
-    def test_adr_record_status(self):
-        dec = drow(1, record="docs/ADR.md") + drow(2, record="docs/ADR.md")
-        adr = rec(1) + rec(2, "Superseded -> ADR-0001")
-        code, lines, _ = self.run_check(base(dec, adr))
-        self.assertEqual(self.findings(lines), ["ARCHIVE docs/ADR.md ADR-0002 status 'Superseded -> ADR-0001'"])
+    def test_record_status(self):
+        dec = drow(1, record=recpath(1)) + drow(2, record=recpath(2))
+        code, lines, _ = self.run_check(base(dec, {1: "Accepted", 2: f"Superseded -> {did(1)}"}))
+        self.assertEqual(self.findings(lines), [f"ARCHIVE {recpath(2)} {did(2)} status 'Superseded -> {did(1)}'"])
 
     def test_risk_statuses(self):
         risks = rrow(1) + rrow(2, "Mitigating") + rrow(3, "Open (vendor fix due)") + rrow(4, "Mitigated") \
             + rrow(5, "Accepted") + rrow(6, "Closed")
         code, lines, _ = self.run_check(base(risks=risks))
         self.assertEqual(self.findings(lines), [
-            "ARCHIVE docs/RISKS.md R-004 status 'Mitigated'",
-            "ARCHIVE docs/RISKS.md R-005 status 'Accepted'",
-            "ARCHIVE docs/RISKS.md R-006 status 'Closed'",
+            f"ARCHIVE docs/RISKS.md {rid(4)} status 'Mitigated'",
+            f"ARCHIVE docs/RISKS.md {rid(5)} status 'Accepted'",
+            f"ARCHIVE docs/RISKS.md {rid(6)} status 'Closed'",
         ])
 
     def test_crlf_files(self):
-        files = base(drow(1, record="docs/ADR.md"), "### ADR-0001 -- t\n**Status:** Accepted\n", rrow(1))
+        files = base(drow(1, record=recpath(1)), {1: "Accepted"}, rrow(1))
+        files[recpath(1)] = f"# {did(1)} -- t\n**Status:** Accepted\n"
         files = {k: v.replace("\n", "\r\n") for k, v in files.items()}
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [])
@@ -140,9 +203,9 @@ class CheckTest(unittest.TestCase):
     def test_column_order_follows_header(self):
         files = base()
         files["DECISIONS.md"] = "| ID | Status | Applies-to | Rule | Fork | Record |\n|---|---|---|---|---|---|\n" \
-            "| ADR-0001 | Deprecated | * | MUST x | no | - |\n"
+            f"| {did(1)} | Deprecated | * | MUST x | no | - |\n"
         code, lines, _ = self.run_check(files)
-        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0001 status 'Deprecated'"])
+        self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(1)} status 'Deprecated'"])
 
     def test_rows_in_code_blocks_and_comments_ignored(self):
         example = "```\n" + drow(1, "Deprecated") + "```\n<!--\n" + drow(2, "Rejected") + "-->\n"
@@ -150,56 +213,56 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.findings(lines), [])
 
     def test_status_case_and_punctuation_and_unknown(self):
-        dec = drow(1, "accepted") + drow(2, "PROPOSED") + drow(3, "Accepted.") + drow(4, "Accepted; see R-001") \
+        dec = drow(1, "accepted") + drow(2, "PROPOSED") + drow(3, "Accepted.") + drow(4, f"Accepted; see {rid(1)}") \
             + drow(5, "deprecated") + drow(6, "Agreed") + drow(7, "")
         code, lines, _ = self.run_check(base(dec, risks=rrow(1, "open") + rrow(2, "Parked")))
         self.assertEqual(self.findings(lines), [
-            "ARCHIVE DECISIONS.md ADR-0005 status 'deprecated'",
-            "FLAG DECISIONS.md ADR-0006 unknown status 'Agreed'",
-            "FLAG DECISIONS.md ADR-0007 unknown status ''",
-            "FLAG docs/RISKS.md R-002 unknown status 'Parked'",
+            f"ARCHIVE DECISIONS.md {did(5)} status 'deprecated'",
+            f"FLAG DECISIONS.md {did(6)} unknown status 'Agreed'",
+            f"FLAG DECISIONS.md {did(7)} unknown status ''",
+            f"FLAG docs/RISKS.md {rid(2)} unknown status 'Parked'",
         ])
 
     def test_header_matches_by_first_word(self):
         files = base()
         files["DECISIONS.md"] = "| ID | Rule | Applies-to | Status | Recorded | Record |\n|---|---|---|---|---|---|\n" \
-            "| ADR-0001 | MUST x | * | Accepted | 2026-01-01 | - |\n"
+            f"| {did(1)} | MUST x | * | Accepted | 2026-01-01 | - |\n"
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [])
 
     def test_decorated_and_duplicate_ids(self):
         files = base()
         files["DECISIONS.md"] = "| **ID** | Rule | Applies-to | Status | Fork | Record |\n|---|---|---|---|---|---|\n" \
-            "| [ADR-0001](docs/ADR.md) | MUST x | * | Deprecated | no | - |\n" \
-            "| **ADR-0002** | MUST y | * | Accepted | no | - |\n" \
-            "| `ADR-0002` | MUST z | * | Accepted | no | - |\n"
+            f"| [{did(1)}]({recpath(1)}) | MUST x | * | Deprecated | no | - |\n" \
+            f"| **{did(2)}** | MUST y | * | Accepted | no | - |\n" \
+            f"| `{did(2)}` | MUST z | * | Accepted | no | - |\n"
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [
-            "ARCHIVE DECISIONS.md ADR-0001 status 'Deprecated'",
-            "FLAG DECISIONS.md ADR-0002 duplicate ID",
+            f"ARCHIVE DECISIONS.md {did(1)} status 'Deprecated'",
+            f"FLAG DECISIONS.md {did(2)} duplicate ID",
         ])
 
     def test_comment_marker_inside_a_cell(self):
         dec = drow(1, rule="MUST NOT write `<!--` in output") + drow(2, "Deprecated") + drow(3, rule="end `-->`")
         code, lines, _ = self.run_check(base(dec))
-        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0002 status 'Deprecated'"])
+        self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(2)} status 'Deprecated'"])
 
     def test_id_column_anywhere(self):
         files = base()
-        files["DECISIONS.md"] = "| Status | ID | Applies-to |\n|---|---|---|\n| Deprecated | ADR-0001 | * |\n"
+        files["DECISIONS.md"] = f"| Status | ID | Applies-to |\n|---|---|---|\n| Deprecated | {did(1)} | * |\n"
         code, lines, _ = self.run_check(files)
-        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0001 status 'Deprecated'"])
+        self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(1)} status 'Deprecated'"])
 
     def test_cell_starting_with_id_is_not_a_header(self):
         dec = drow(1, rule="ID MUST be unique") + drow(2, "Deprecated")
         code, lines, _ = self.run_check(base(dec))
-        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0002 status 'Deprecated'"])
+        self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(2)} status 'Deprecated'"])
 
     def test_long_fence_holds_short_fence(self):
         fence4, fence3 = "`" * 4, "`" * 3
         dec = f"{fence4}\n{fence3}\n{drow(1, 'Rejected')}{fence4}\n" + drow(2, "Deprecated")
         code, lines, _ = self.run_check(base(dec))
-        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0002 status 'Deprecated'"])
+        self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(2)} status 'Deprecated'"])
 
     # Applies-to globs
 
@@ -219,10 +282,10 @@ class CheckTest(unittest.TestCase):
         files["src/ab.ts"] = ""
         code, lines, _ = self.run_check(files)
         self.assertEqual(self.findings(lines), [
-            "FLAG DECISIONS.md ADR-0001 applies-to 'notes/*.md' matches no file",
-            "FLAG DECISIONS.md ADR-0002 applies-to 'src/**/b.ts' matches no file",
-            "FLAG DECISIONS.md ADR-0003 applies-to '{x,y}/*.ts' matches no file",
-            "FLAG DECISIONS.md ADR-0004 applies-to 'gone.py' matches no file",
+            f"FLAG DECISIONS.md {did(1)} applies-to 'notes/*.md' matches no file",
+            f"FLAG DECISIONS.md {did(2)} applies-to 'src/**/b.ts' matches no file",
+            f"FLAG DECISIONS.md {did(3)} applies-to '{{x,y}}/*.ts' matches no file",
+            f"FLAG DECISIONS.md {did(4)} applies-to 'gone.py' matches no file",
         ])
 
     def test_escaped_pipe_keeps_columns(self):
@@ -230,11 +293,11 @@ class CheckTest(unittest.TestCase):
         files["src/x.ts"] = ""
         files["src/a.ts"] = ""
         code, lines, _ = self.run_check(files)
-        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0002 applies-to 'src/a|b.ts' matches no file"])
+        self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(2)} applies-to 'src/a|b.ts' matches no file"])
 
     def test_retired_rows_skip_glob_check(self):
         code, lines, _ = self.run_check(base(drow(1, "Deprecated", applies="gone/*.py")))
-        self.assertEqual(self.findings(lines), ["ARCHIVE DECISIONS.md ADR-0001 status 'Deprecated'"])
+        self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(1)} status 'Deprecated'"])
 
     def test_git_counts_untracked_but_not_ignored_files(self):
         files = base(drow(1, applies="src/new.ts") + drow(2, applies="build/*.ts"))
@@ -242,7 +305,7 @@ class CheckTest(unittest.TestCase):
         self.put(files)
         git(self.root, "init", "-q")
         code, lines, _ = self.run_check()
-        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0002 applies-to 'build/*.ts' matches no file"])
+        self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(2)} applies-to 'build/*.ts' matches no file"])
 
     def test_git_deleted_tracked_file_is_gone(self):
         files = base(drow(1, applies="src/old.py"))
@@ -252,7 +315,7 @@ class CheckTest(unittest.TestCase):
         git(self.root, "add", "src/old.py")
         (self.root / "src/old.py").unlink()
         code, lines, _ = self.run_check()
-        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0001 applies-to 'src/old.py' matches no file"])
+        self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(1)} applies-to 'src/old.py' matches no file"])
 
     def test_default_root_is_git_top_level(self):
         self.put(base())
@@ -262,44 +325,71 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(lines[0], "OK DECISIONS.md 4 lines")
         self.assertEqual(code, 0)
 
-    # Index and records
+    # Records folder
 
     def test_record_with_no_row_or_no_status(self):
-        dec = drow(8, record="docs/ADR.md")
-        adr = rec(8, status=None) + rec(9)
-        code, lines, _ = self.run_check(base(dec, adr))
+        code, lines, _ = self.run_check(base(drow(8, record=recpath(8)), {8: None, 9: "Accepted"}))
         self.assertEqual(self.findings(lines), [
-            "FLAG docs/ADR.md ADR-0008 has no Status line",
-            "FLAG docs/ADR.md ADR-0009 has no row in DECISIONS.md",
+            f"FLAG {recpath(8)} {did(8)} has no Status line",
+            f"FLAG {recpath(9)} {did(9)} has no row in DECISIONS.md",
         ])
 
     def test_record_with_neither_status_nor_row(self):
-        code, lines, _ = self.run_check(base(adr=rec(7, status=None)))
+        code, lines, _ = self.run_check(base(records={7: None}))
         self.assertEqual(self.findings(lines), [
-            "FLAG docs/ADR.md ADR-0007 has no Status line",
-            "FLAG docs/ADR.md ADR-0007 has no row in DECISIONS.md",
+            f"FLAG {recpath(7)} {did(7)} has no Status line",
+            f"FLAG {recpath(7)} {did(7)} has no row in DECISIONS.md",
         ])
 
-    def test_duplicate_records(self):
-        adr = rec(1, "Deprecated") + rec(1)
-        code, lines, _ = self.run_check(base(drow(1, record="docs/ADR.md"), adr))
+    def test_records_are_counted_and_read_in_name_order(self):
+        files = base(drow(2, record=recpath(2)) + drow(1, record=recpath(1)), {2: "Deprecated", 1: "Rejected"})
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(lines, ["OK DECISIONS.md 6 lines", "OK docs/adr 2 records", "OK docs/RISKS.md 4 lines",
+                                 f"ARCHIVE {recpath(1)} {did(1)} status 'Rejected'",
+                                 f"ARCHIVE {recpath(2)} {did(2)} status 'Deprecated'"])
+
+    def test_record_cell_outside_the_records_folder(self):
+        dec = drow(1, record="docs/ADR.md") + drow(2, record=f"docs/archive/adr/{did(2)}.md") + drow(3, record=f"{did(3)}.md")
+        code, lines, _ = self.run_check(base(dec, {1: "Accepted", 2: "Accepted", 3: "Accepted"}))
         self.assertEqual(self.findings(lines), [
-            "ARCHIVE docs/ADR.md ADR-0001 status 'Deprecated'",
-            "FLAG docs/ADR.md ADR-0001 duplicate record",
+            f"FLAG DECISIONS.md {did(1)} record 'docs/ADR.md' is not inside docs/adr/",
+            f"FLAG DECISIONS.md {did(2)} record 'docs/archive/adr/{did(2)}.md' is not inside docs/adr/",
+            f"FLAG DECISIONS.md {did(3)} record '{did(3)}.md' is not inside docs/adr/",
         ])
 
-    def test_record_cell_names_another_file(self):
-        code, lines, _ = self.run_check(base(drow(1, record="missing.md"), rec(1)))
-        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0001 record 'missing.md' is not docs/ADR.md"])
+    def test_record_cell_names_another_record(self):
+        code, lines, _ = self.run_check(base(drow(1, record=recpath(2)) + drow(2, record=recpath(2)), {1: "Accepted", 2: "Accepted"}))
+        self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(1)} record '{recpath(2)}' is not named {did(1)}.md"])
 
-    def test_record_cell_as_link(self):
-        dec = drow(1, record="[record](docs/ADR.md)") + drow(2, record="[docs/ADR.md](missing.md)")
-        code, lines, _ = self.run_check(base(dec, rec(1) + rec(2)))
-        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0002 record 'missing.md' is not docs/ADR.md"])
+    def test_record_cell_as_link_or_with_dot_and_backslash(self):
+        dec = drow(1, record=f"[record]({recpath(1)})") + drow(2, record=f"[{recpath(2)}](missing.md)") \
+            + drow(3, record=f"./docs\\adr\\{did(3)}.md")
+        code, lines, _ = self.run_check(base(dec, {1: "Accepted", 2: "Accepted", 3: "Accepted"}))
+        self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(2)} record 'missing.md' is not inside docs/adr/"])
 
     def test_row_points_to_missing_record(self):
-        code, lines, _ = self.run_check(base(drow(1, record="docs/ADR.md")))
-        self.assertEqual(self.findings(lines), ["FLAG DECISIONS.md ADR-0001 record missing in docs/ADR.md"])
+        code, lines, _ = self.run_check(base(drow(1, record=recpath(1))))
+        self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(1)} record '{recpath(1)}' missing"])
+
+    def test_numbered_id_record_file(self):
+        files = base(legacy_drow(8, record="docs/adr/ADR-0008.md"))
+        files["docs/adr/ADR-0008.md"] = "# ADR-0008 -- t\n\n**Status:** Accepted\n"
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [])
+
+    def test_file_in_records_folder_not_named_by_id(self):
+        files = base()
+        files.update({"docs/adr/notes.md": "x", "docs/adr/20260101-Rule.md": "x", "docs/adr/diagram.png": "x",
+                      "docs/adr/sub/" + did(1) + ".md": "# x\n"})
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [
+            "FLAG docs/adr/20260101-Rule.md name is not a record ID",
+            "FLAG docs/adr/notes.md name is not a record ID",
+        ])
+
+    def test_retired_row_skips_record_checks(self):
+        code, lines, _ = self.run_check(base(drow(1, "Superseded -> x", record=f"docs/archive/adr/{did(1)}.md")))
+        self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(1)} status 'Superseded -> x'"])
 
     def test_row_limit(self):
         code, lines, _ = self.run_check(base("".join(drow(i) for i in range(1, 151))))
@@ -307,20 +397,70 @@ class CheckTest(unittest.TestCase):
         code, lines, _ = self.run_check(base("".join(drow(i) for i in range(1, 152))))
         self.assertEqual(self.findings(lines), ["WARN DECISIONS.md 151 index rows (limit 150): propose merges"])
 
+    # Old single-file layout
+
+    def test_old_file_is_parsed_and_warns(self):
+        files = legacy_base(legacy_drow(1, record="docs/ADR.md") + legacy_drow(2, record="docs/ADR.md"),
+                            legacy_rec(1) + legacy_rec(2, "Superseded -> ADR-0001"))
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(lines, ["OK DECISIONS.md 6 lines", "OK docs/ADR.md 12 lines", LEGACY_WARN, "OK docs/RISKS.md 4 lines",
+                                 "ARCHIVE docs/ADR.md ADR-0002 status 'Superseded -> ADR-0001'"])
+        self.assertEqual(code, 1)
+
+    def test_old_file_record_checks(self):
+        dec = legacy_drow(1, record="missing.md") + legacy_drow(2, record="[record](docs/ADR.md)") \
+            + legacy_drow(3, record="docs/ADR.md") + legacy_drow(8, record="docs/ADR.md")
+        adr = legacy_rec(1) + legacy_rec(2) + legacy_rec(8, None) + legacy_rec(9) + legacy_rec(2, "Deprecated")
+        code, lines, _ = self.run_check(legacy_base(dec, adr))
+        self.assertEqual([l for l in self.findings(lines) if l != LEGACY_WARN], [
+            "FLAG DECISIONS.md ADR-0001 record 'missing.md' is not docs/ADR.md",
+            "FLAG DECISIONS.md ADR-0003 record missing in docs/ADR.md",
+            "FLAG docs/ADR.md ADR-0008 has no Status line",
+            "FLAG docs/ADR.md ADR-0009 has no row in DECISIONS.md",
+            "FLAG docs/ADR.md ADR-0002 duplicate record",
+            "ARCHIVE docs/ADR.md ADR-0002 status 'Deprecated'",
+        ])
+
+    def test_old_config_key_uses_the_file(self):
+        files = legacy_base(legacy_drow(1, record="arch/ADR.md"))
+        files["arch/ADR.md"] = files.pop("docs/ADR.md") + legacy_rec(1)
+        files["docs/adr/README.md"] = RECORDS_README
+        files[".agents/arch-recs.json"] = '{"adr": "arch/ADR.md"}'
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(lines, ["OK DECISIONS.md 5 lines", "OK arch/ADR.md 7 lines",
+                                 "WARN arch/ADR.md is the old single-file layout: Upgrade in SETUP.md splits it into docs/adr/",
+                                 "OK docs/RISKS.md 4 lines"])
+
+    def test_records_key_naming_a_file_uses_the_old_parser(self):
+        files = legacy_base(legacy_drow(1, record="arch/ADR.md"))
+        files["arch/ADR.md"] = files.pop("docs/ADR.md") + legacy_rec(1)
+        files[".agents/arch-recs.json"] = '{"records": "arch/ADR.md"}'
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(lines, ["OK DECISIONS.md 5 lines", "OK arch/ADR.md 7 lines",
+                                 "WARN arch/ADR.md is the old single-file layout: Upgrade in SETUP.md splits it into docs/adr/",
+                                 "OK docs/RISKS.md 4 lines"])
+
+    def test_old_file_next_to_records_folder_warns_only(self):
+        files = base(drow(1, record=recpath(1)), {1: "Accepted"})
+        files["docs/ADR.md"] = ADR_HEAD + legacy_rec(5, "Deprecated")
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(lines, ["OK DECISIONS.md 5 lines", "OK docs/adr 1 records", LEGACY_WARN, "OK docs/RISKS.md 4 lines"])
+        self.assertEqual(code, 1)
+
     # Config
 
     def test_config_moves_paths(self):
-        files = {"DECISIONS.md": DEC_HEAD, "arch/ADR.md": ADR_HEAD, "arch/RISKS.md": RISK_HEAD + rrow(1, "Closed"),
-                 ".agents/arch-recs.json": json.dumps({"adr": "arch/ADR.md", "risks": "arch\\RISKS.md", "archive": "arch/old/"})}
+        files = {"DECISIONS.md": DEC_HEAD, "arch/adr/README.md": RECORDS_README, "arch/RISKS.md": RISK_HEAD + rrow(1, "Closed"),
+                 ".agents/arch-recs.json": json.dumps({"records": "arch/adr/", "risks": "arch\\RISKS.md", "archive": "arch/old/"})}
         code, lines, _ = self.run_check(files)
-        self.assertEqual(lines, ["OK DECISIONS.md 4 lines", "OK arch/ADR.md 2 lines", "OK arch/RISKS.md 5 lines",
-                                 "ARCHIVE arch/RISKS.md R-001 status 'Closed'"])
+        self.assertEqual(lines, ["OK DECISIONS.md 4 lines", "OK arch/adr 0 records", "OK arch/RISKS.md 5 lines",
+                                 f"ARCHIVE arch/RISKS.md {rid(1)} status 'Closed'"])
 
     def test_config_path_is_normalised(self):
         files = base()
-        files[".agents/arch-recs.json"] = '{"adr": "././/docs/ADR.md"}'
+        files[".agents/arch-recs.json"] = '{"records": "././/docs/adr/"}'
         code, lines, _ = self.run_check(files)
-        self.assertEqual(lines[1], "OK docs/ADR.md 2 lines")
+        self.assertEqual(lines[1], "OK docs/adr 0 records")
 
     def test_config_unknown_key_warns(self):
         files = base()
@@ -336,10 +476,11 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_bad_config_exits_2(self):
-        for text in ["{", "[]", '{"adr": "/etc/ADR.md"}', '{"adr": "C:/x/ADR.md"}', '{"adr": "../ADR.md"}', '{"adr": 5}',
-                     '{"adr": "/"}', '{"adr": "."}', '{"adr": "DECISIONS.md"}',
-                     '{"adr": "./C:/outside/ADR.md"}', '{"adr": "./../ADR.md"}',
-                     '{"adr": "a/../../ADR.md"}']:
+        for text in ["{", "[]", '{"records": "/etc/adr"}', '{"records": "C:/x/adr"}', '{"records": "../adr"}',
+                     '{"records": 5}', '{"records": "/"}', '{"records": "."}', '{"records": "DECISIONS.md"}',
+                     '{"records": "./C:/outside/adr"}', '{"records": "./../adr"}', '{"records": "a/../../adr"}',
+                     '{"adr": "../ADR.md"}', '{"adr": "DECISIONS.md"}', '{"adr": "docs/ADR.md", "records": "docs/adr"}',
+                     '{"risks": "docs/adr/RISKS.md"}', '{"records": "docs", "risks": "docs/RISKS.md"}']:
             with self.subTest(text=text):
                 files = base()
                 files[".agents/arch-recs.json"] = text

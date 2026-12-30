@@ -10,11 +10,37 @@ Choices that the code does not show, with the reason.
   copy, and `SKILL.md` tells a user-level copy to change no files.
 - **Read at planning, not only before an edit.** A plan built without the rules can be
   wrong as a whole; checking the rules at the first edit is too late to fix it cheaply.
-- **Code comments name the ID only.** A reason copied into comments in several files goes
-  stale when the code changes in one of them; the record keeps it once.
-- **Three files plus archives, not one log.** The index and risks are read when planning
-  each task, so they hold only live entries. Full reasoning is opened by ID and lives elsewhere.
+- **Code comments name the kind and the ID only** (`// decision: <ID>`). A reason copied
+  into comments in several files goes stale when the code changes in one of them; the record
+  keeps it once. The kind tells which file to open, because IDs no longer carry it.
+- **Index, records folder and risks, plus archives, not one log.** The index and risks are
+  read when planning each task, so they hold only live entries. Full reasoning is opened by
+  ID and lives in the records folder.
   Retired entries are kept, not deleted, so audits can still find them.
+- **`DECISIONS.md` is an extra index on top of the decision log.** The standard ADR log is
+  the folder of records ([Fowler](https://martinfowler.com/bliki/ArchitectureDecisionRecord.html)).
+  Agents need the rules for the files they touch in one short read, so the index holds one
+  MUST / MUST NOT row per live decision, and decisions too small for a record still get a row.
+- **One file per record.** A shared single file conflicts on every parallel branch, and one
+  file per decision is the usual ADR layout
+  ([Fowler](https://martinfowler.com/bliki/ArchitectureDecisionRecord.html)). Retired records
+  move to `docs/archive/adr/` with their file name.
+- **Date-slug IDs, not numbers.** Two branches that each take "next number" collide at merge.
+  `YYYYMMDD-short-kebab-title` makes a collision unlikely and the ID readable
+  ([log4brains ADR](https://thomvaill.github.io/log4brains/adr/adr/20201016-use-the-adr-slug-as-its-unique-id/)).
+  Old numbered IDs still pass the check, so a repo can upgrade when it chooses.
+- **Record bar.** A record costs reading time on every plan that touches the rule. It is
+  written only for decisions that are architecturally significant (structure, non-functional
+  traits, dependencies, interfaces, construction techniques:
+  [Nygard 2011](https://www.cognitect.com/blog/2011/11/15/documenting-architecture-decisions)),
+  hard to reverse ([Microsoft ADR guide](https://learn.microsoft.com/en-us/azure/well-architected/architect-role/architecture-decision-record)),
+  or likely to be re-argued because the rejected option is the popular practice. The row
+  holds the rule and wins over the record, so the reasoning never becomes a second rule.
+- **Immutable, with an edit-in-place exception.** An accepted record is superseded, not
+  edited, so the history of why stays readable (Fowler, Nygard, Microsoft guide above). History has
+  no value for an entry that is still `Proposed`, never reached the default branch, or was
+  wrong from the start with no code following it; a superseding chain there only adds noise
+  to every plan. Typos, links and duplicate IDs after a merge are fixed in place too.
 - **Checker in Python, not bash.** The seed's bash used GNU sed features (`\x01` escapes,
   branch loops) that break on macOS, and on Windows it needed Git Bash. Python 3 with the
   standard library runs the same on all three.
@@ -54,8 +80,8 @@ Choices that the code does not show, with the reason.
   not a rules file, so it sits with the records under `docs/`.
 - **Columns by header name.** Repos add or reorder columns; positional parsing would read
   the wrong cell without an error.
-- **Rows and records inside HTML comments and code fences are ignored.** The templates keep
-  an example record in a comment, and docs show example rows in fences.
+- **Rows and records inside HTML comments and code fences are ignored.** The risks template keeps
+  an optional section in a comment, and docs show example rows in fences.
 - **Retired rows skip the glob check.** They are about to move to the archive; a glob
   finding on them is noise.
 - **Untracked files count, ignored files do not.** A rule written for a file the session

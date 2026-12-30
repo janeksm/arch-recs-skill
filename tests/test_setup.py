@@ -49,6 +49,9 @@ class SetupTest(unittest.TestCase):
         self.assertTrue(text.startswith("# Project\n\nKeep tests green.\n\n" + BEGIN + "\n"))
         self.assertTrue(text.endswith(END + "\n"))
         self.assertIn("Before planning any task, read `DECISIONS.md` and `docs/RISKS.md`", text)
+        self.assertIn("`docs/adr/<ID>.md`", text)
+        self.assertNotIn("docs/ADR.md", text)
+        self.assertLessEqual(sum(line.startswith("- ") for line in text.splitlines()), 5)
         self.assertIn("The plan and every edit obey each Accepted rule", text)
         self.assertIn("python3 .claude/skills/arch-recs/check.py", text)
         self.assertIn("constrain plans and code edits only", text)
@@ -145,13 +148,25 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(text.count(BEGIN), 1)
 
     def test_configured_paths_in_block(self):
-        self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json": '{"adr": "arch/ADR.md", "risks": "arch/RISKS.md"}'})
+        self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json": '{"records": "arch/adr", "risks": "arch/RISKS.md"}'})
         self.copy(CLAUDE_COPY)
         self.run_setup()
         text = self.read("CLAUDE.md")
-        self.assertIn("arch/ADR.md", text)
+        self.assertIn("`arch/adr/<ID>.md`", text)
         self.assertIn("arch/RISKS.md", text)
-        self.assertNotIn("docs/ADR.md", text)
+        self.assertNotIn("docs/adr", text)
+
+    def test_old_records_file_in_block(self):
+        for files in ({".agents/arch-recs.json": '{"adr": "arch/ADR.md"}'}, {"docs/ADR.md": "# Decision records\n"}):
+            with self.subTest(files=files):
+                self.put({"CLAUDE.md": "c\n", **files})
+                self.copy(CLAUDE_COPY)
+                code, lines, _ = self.run_setup()
+                self.assertEqual((code, lines), (0, ["WROTE CLAUDE.md"]))
+                name = "arch/ADR.md" if ".agents/arch-recs.json" in files else "docs/ADR.md"
+                self.assertIn(f"open `{name}` by ID", self.read("CLAUDE.md"))
+                for f in [*files, "CLAUDE.md"]:
+                    (self.root / f).unlink()
 
     def test_crlf_kept(self):
         self.put({"CLAUDE.md": "a\r\nb\r\n"})

@@ -23,54 +23,72 @@ with `skills-lock.json` pinning the version.
    `<!-- arch-recs:begin -->` and `<!-- arch-recs:end -->` in each file, with the configured
    paths. Act on its output: `MISSING` gives the npx command for a missing copy, `WARN ...
    differ` means the two copies drifted (see Upgrade), exit 2 names the file to fix by hand.
-3. **Records.** Migrate when old records exist, then Init for any file still missing.
+3. **Records.** Migrate when old records exist, then Init for any file or folder still missing.
 4. **CI (optional).** Offer the CI step below.
 5. **Commit.** Tell the user to commit the skill copies, `skills-lock.json`,
    `.agents/arch-recs.json` (if written), `CLAUDE.md` / `AGENTS.md` and the records.
 
 ## Init
 
-When any of the three files is missing. Create the missing files from the templates below,
-with the configured paths; never overwrite an existing one. Create the archive files only
-on the first archive move.
+When the index, the records folder or the risk register is missing. Create the missing
+files from the templates below, with the configured paths; never overwrite an existing one.
+The records folder starts with its `README.md` only, because git does not keep an empty
+folder. Create the archive files and `docs/archive/adr/` only on the first archive move.
+
+## IDs
+
+An ID is the date the entry is recorded plus a short slug of its title:
+`YYYYMMDD-short-kebab-title`, lower case, for example `20260526-csproj-recursive-scan`.
+Decisions and risks use the same form; the file a row sits in gives its kind. Two people
+on two branches clash at merge only when both pick the same date and slug. Old numbered
+IDs (`ADR-NNNN`, `R-NNN`) still pass the check until Upgrade converts them.
 
 ## Migrate
 
 When old records exist: `DECISIONS.md` holds full records or a dated log (`## <date> -- <title>`
-entries without IDs), `docs/DECISIONS-resolved.md` exists (the old adr-log layout), or risks
-live outside the register (a `docs/tech-debt.md`, or `RISKS.md` at the repo root from the
-older arch-records layout). Show the plan (counts per move, and the rule text proposed for
-each row) and wait for a yes, because the files are shared.
+entries without IDs), `docs/ADR.md` holds every record in one file, `docs/DECISIONS-resolved.md`
+exists (the old adr-log layout), or risks live outside the register (a `docs/tech-debt.md`,
+or `RISKS.md` at the repo root from the older arch-records layout). Show the plan (counts
+per move, the new ID for each old one, and the rule text proposed for each row) and wait
+for a yes, because the files are shared.
 
-1. Move each `### ADR-NNNN` full record to the records file with its text unchanged, and
-   add a Record cell to the index: the records path (agents find the record by its ID
-   heading), or `-`.
-2. A dated log has no IDs: number its entries upward from the highest `ADR-NNNN` already
-   in the index or any archive (`ADR-0001` when there is none), by date, oldest first; keep
-   file order within a date. Each entry's text becomes a record under
-   `### ADR-NNNN -- <its title>`, unchanged, with a `**Status:** Accepted | **Recorded:** <date>`
-   line added under the heading. Every migrated entry keeps its record, so no text is lost;
-   the ADR bar in `SKILL.md` applies to new decisions. Write the index row's MUST / MUST NOT
-   rule from the entry, its Applies-to from the files it names, and Fork `no` unless the
-   entry is a convention a cloned project would keep. An entry a later entry reversed or
-   replaced gets `Superseded -> ADR-NNNN`. For each entry that fails the decision bar, ask
-   the user: keep it, or archive it as `Rejected`. Replace the old file header with the
-   `DECISIONS.md` template header. Archive stamps name `migration` when no commit exists yet.
-3. Move superseded, deprecated, rejected and resolved rows to `DECISIONS-archive.md` and
-   their records to `ADR-archive.md`, both in the archive folder.
-4. `docs/DECISIONS-resolved.md` holds records, so merge it into `ADR-archive.md`.
-5. An existing debt or risk doc becomes the risk register: one row per item, the item's
-   text verbatim under `## Details`, then update its inbound links. Rows that describe
-   debt rather than a rule go there too. A root `RISKS.md` moves to the risks path as is.
-6. Check that nothing was lost: every old ID or entry is in exactly one place, and the
-   record text is unchanged (compare with whitespace normalised).
-7. Find what still writes or loads the old layout: grep the agent files, project skills,
-   commands and docs for the old file names and formats (for example "append to
-   DECISIONS.md", a decision-log section in `CLAUDE.md`, a doc that defines the old format).
-   List each hit with a proposed edit that points it to this skill (in a format doc, replace
-   the format part with a pointer), and apply after a yes. Leave dated plans and accepted
-   records of other logs alone. Format only the new files: running a formatter on an
-   existing doc reflows unrelated lines.
+1. **IDs.** Give every entry a date-slug ID (see IDs). The date is the entry's recorded
+   date: its `**Recorded:**` field, its log heading date, else the date of the first commit
+   that names it (first line of `git log --reverse --format=%as -S <old ID>`). Put the old
+   to new ID list in the migration commit message, so links in old commits and MRs can be
+   traced.
+2. **One file per record.** Each full record (a `### ADR-NNNN` section in `DECISIONS.md` or
+   `docs/ADR.md`, or an entry of a dated log) becomes `docs/adr/<ID>.md`. Its heading becomes
+   `# <ID> -- <its title>`; its text stays unchanged. Add a `**Status:** Accepted |
+   **Recorded:** <date>` line when it has none. Every migrated entry keeps its record, so no
+   text is lost; the record bar in `SKILL.md` applies to new decisions only.
+3. **Index rows.** Set each row's ID to the new ID and its Record cell to the record path,
+   or `-`. For a dated log, write the row's MUST / MUST NOT rule from the entry, its
+   Applies-to from the files it names, and Fork `no` unless the entry is a convention a
+   cloned project would keep. An entry a later entry reversed or replaced gets
+   `Superseded -> <new ID>`. For each entry that fails the decision bar, ask the user: keep
+   it, or archive it as `Rejected`. Replace the old file header with the `DECISIONS.md`
+   template header. Archive stamps name `migration` when no commit exists yet.
+4. **Archive.** Move superseded, deprecated, rejected and resolved rows to
+   `DECISIONS-archive.md` and their records to `docs/archive/adr/<ID>.md`. Split
+   `docs/DECISIONS-resolved.md` and an old `ADR-archive.md` the same way.
+5. **Risks.** An existing debt or risk doc becomes the risk register: one row per item, the
+   item's text verbatim under `## Details`, then update its inbound links. Rows that
+   describe debt rather than a rule go there too. A root `RISKS.md` moves to the risks path
+   as is.
+6. **Old IDs everywhere.** Grep the repo for every old ID (`git grep -nwE "ADR-[0-9]+|R-[0-9]{3}"`)
+   and replace it with the new ID: code comments, Record and From cells, `Superseded ->`
+   statuses, links in docs. Leave dated plans and other teams' logs alone.
+7. **Check that nothing was lost.** Every old ID or entry is in exactly one place, and the
+   record text is unchanged (compare with whitespace normalised). Then delete the old
+   single file and drop the `adr` key from `.agents/arch-recs.json`. If no record file was
+   created, run Init for the records folder `README.md`. Then run `check.py`.
+8. **Old writers.** Find what still writes or loads the old layout: grep the agent files,
+   project skills, commands and docs for the old file names and formats (for example
+   "append to DECISIONS.md", a decision-log section in `CLAUDE.md`, a doc that defines the
+   old format). List each hit with a proposed edit that points it to this skill (in a format
+   doc, replace the format part with a pointer), and apply after a yes. Format only the new
+   files: running a formatter on an existing doc reflows unrelated lines.
 
 ## Add an agent tool
 
@@ -84,6 +102,11 @@ any agent that reads `AGENTS.md` and `.agents/skills/`.
    diff and ask which edits to keep, because the update overwrites both copies.
 2. Run `npx skills update -p arch-recs` and show the diff of the skill folders.
 3. Run `setup.py` so the instructions block matches the new version.
+4. Run `check.py`. If it prints `old single-file layout`, or the files still use numbered
+   IDs (`ADR-NNNN`, `R-NNN`), the repo is on the previous layout. Offer the conversion once:
+   Migrate steps 1 to 4, 6 and 7 split the records file into `docs/adr/<ID>.md` and give
+   every entry a date-slug ID. Ask the user once; on a no, leave the files as they are (the
+   check still reads them, with a WARN).
 
 `npx skills check` does not report local edits to a copy, which is why step 1 exists.
 Project-specific settings belong in `.agents/arch-recs.json` and the agent files, not in
@@ -125,15 +148,18 @@ arch-recs:
 # Decisions
 
 Live decisions every human and agent must obey. When another doc disagrees with an
-Accepted row here, this file wins. Full reasoning: `docs/ADR.md`. Risks: `docs/RISKS.md`.
-Retired rows: `docs/archive/DECISIONS-archive.md`. Maintained with the `arch-recs` skill.
+Accepted row here, this file wins, and a row wins over its record. Records:
+`docs/adr/<ID>.md`. Risks: `docs/RISKS.md`. Retired rows:
+`docs/archive/DECISIONS-archive.md`. Maintained with the `arch-recs` skill.
 
 Plan every task against these rules; the plan and every edit obey each rule whose
-Applies-to matches the files. Never edit an Accepted rule; supersede it.
+Applies-to matches the files. Supersede an Accepted rule instead of editing it; the few exceptions are in the
+`arch-recs` skill.
 
-Status: `Accepted` | `Proposed` (live); `Superseded -> ADR-NNNN` | `Deprecated` | `Rejected` (archive).
+ID: `YYYYMMDD-short-kebab-title`, the date it was recorded.
+Status: `Accepted` | `Proposed` (live); `Superseded -> <ID>` | `Deprecated` | `Rejected` (archive).
 Fork: `yes` = portable convention for a cloned project, `no` = repo-specific.
-Record: `docs/ADR.md` when a full record exists, else `-`.
+Record: `docs/adr/<ID>.md` when a record exists, else `-`.
 Applies-to: globs from the repo root, split by commas or spaces. `**` spans folders, `{a,b}`
 alternates, a name without `/` matches at any depth, `*` or `-` means everywhere.
 
@@ -141,24 +167,41 @@ alternates, a name without `/` matches at any depth, `*` or `-` means everywhere
 |---|---|---|---|---|---|
 ```
 
-### docs/ADR.md
+### docs/adr/README.md
 
 ```markdown
 # Decision records
 
-Full records for decisions in `DECISIONS.md`, same IDs. One decision per record, at most
-a page. Read a record when its rule is unclear or you want to change it.
+One file per record, named `<ID>.md` with the ID of its row in `DECISIONS.md`. The row
+holds the rule; the record holds the reasoning. If they disagree, the row wins. Read a
+record when its rule is unclear or you want to change it. Retired records:
+`docs/archive/adr/`. Maintained with the `arch-recs` skill.
+```
 
-<!--
-### ADR-NNNN -- <short noun phrase>
-**Status:** Accepted | **Recorded:** <date> | **Applies-to:** <glob>
+### docs/adr/<ID>.md
 
-**Context.** <The forces and constraints, neutral wording.>
+One decision per record, at most a page. Name the file with the row's ID.
 
-**Decision.** <What we do, full sentences, active voice.>
+```markdown
+# <ID> -- <short noun phrase>
 
-**Consequences.** <What it costs and what it enables, both sides. Risks created: R-NNN.>
--->
+**Status:** Accepted | **Recorded:** <date> | **Applies-to:** <globs>
+
+## Context
+
+<The forces and constraints, neutral wording.>
+
+## Options considered
+
+- **<option>.** Pros: <...>. Cons: <...>. Rejected because <...>.
+
+## Decision
+
+<What we do, full sentences, active voice.>
+
+## Consequences
+
+<What it costs and what it enables, both sides. Risks created: <risk ID>.>
 ```
 
 ### docs/RISKS.md
@@ -178,5 +221,5 @@ Likelihood and Impact: `H` | `M` | `L` (`-` = not rated yet). Status: `Open` |
 
 ## Details
 
-<!-- Optional: ### R-NNN -- <title>, for a risk that needs more than its row. -->
+<!-- Optional: ### <ID> -- <title>, for a risk that needs more than its row. -->
 ```

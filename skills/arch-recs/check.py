@@ -6,6 +6,9 @@ Usage: check.py [repo-root]
 Prints an OK or WARN line per file, then one line per finding (ARCHIVE, FLAG, WARN). Changes nothing.
 Exit 0: no findings. Exit 1: findings. Exit 2: bad config or usage.
 Paths come from .agents/arch-recs.json when it exists; missing keys keep the defaults.
+Records are one file per decision in the records folder, named <ID>.md. The old layout, one
+records file (config key "adr", a "records" path that is a file, or docs/ADR.md with no records
+folder), is still read, with a WARN.
 """
 import json
 import os
@@ -16,7 +19,12 @@ import sys
 from pathlib import Path
 
 CONFIG = ".agents/arch-recs.json"
-DEFAULTS = {"decisions": "DECISIONS.md", "adr": "docs/ADR.md", "risks": "docs/RISKS.md", "archive": "docs/archive"}
+DEFAULTS = {"decisions": "DECISIONS.md", "records": "docs/adr", "risks": "docs/RISKS.md", "archive": "docs/archive"}
+LEGACY_KEY, LEGACY_FILE = "adr", "docs/ADR.md"
+SLUG_ID = r"\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*"
+DECISION_ID = rf"(?:{SLUG_ID}|ADR-\d+)"
+RISK_ID = rf"(?:{SLUG_ID}|R-\d+)"
+STATUS = re.compile(r"\s*\*\*Status:\*\*\s*([^|]*)")
 MAX_ROWS = 150
 LIVE_DECISION = {"accepted", "proposed"}
 RETIRED_DECISION = {"superseded", "deprecated", "rejected"}
@@ -54,7 +62,7 @@ def load_paths(root, out):
     if not isinstance(data, dict):
         raise ConfigError(f"{CONFIG}: expected a JSON object")
     for key, value in data.items():
-        if key not in DEFAULTS:
+        if key not in DEFAULTS and key != LEGACY_KEY:
             out.append(f"WARN {CONFIG} unknown key '{key}'")
             continue
         if not isinstance(value, str) or not value.strip():
@@ -67,10 +75,25 @@ def load_paths(root, out):
         if path in ("", "."):
             raise ConfigError(f"{CONFIG}: '{key}' must name a file or folder, got '{value}'")
         paths[key] = path
-    files = [paths[k] for k in ("decisions", "adr", "risks")]
+    if LEGACY_KEY in data and "records" in data:
+        raise ConfigError(f"{CONFIG}: '{LEGACY_KEY}' is the old records file; keep only 'records'")
+    files = [paths["decisions"], paths.get(LEGACY_KEY, paths["records"]), paths["risks"]]
     if len(set(files)) < len(files):
-        raise ConfigError(f"{CONFIG}: decisions, adr and risks must be three different files")
+        raise ConfigError(f"{CONFIG}: decisions, records and risks must be three different paths")
+    if LEGACY_KEY not in paths and any(f.startswith(paths["records"] + "/") for f in files):
+        raise ConfigError(f"{CONFIG}: decisions and risks must not be inside the records folder")
     return paths
+
+
+def records_layout(root, paths):
+    """(path, True) for the old single records file, else (records folder, False)."""
+    if LEGACY_KEY in paths:
+        return paths[LEGACY_KEY], True
+    if (root / paths["records"]).is_file():
+        return paths["records"], True
+    if (root / LEGACY_FILE).is_file() and not (root / paths["records"]).is_dir():
+        return LEGACY_FILE, True
+    return paths["records"], False
 
 
 def content_lines(text):
@@ -207,38 +230,67 @@ def repo_files(root):
         return files
 
 
-def adr_records(lines):
-    """[ID, status text from its **Status:** line or None] per record heading, in file order."""
+def file_records(lines, file):
+    """[ID, status text from its **Status:** line or None, file] per record heading of the old single file."""
     records = []
     for line in lines:
         heading = re.match(r"#{2,4}\s+(ADR-\d+)\b", line)
         if heading:
-            records.append([heading.group(1), None])
+            records.append([heading.group(1), None, file])
             continue
-        status = re.match(r"\s*\*\*Status:\*\*\s*([^|]*)", line)
+        status = STATUS.match(line)
         if records and records[-1][1] is None and status:
             records[-1][1] = status.group(1).strip()
     return records
 
 
+def folder_records(root, folder):
+    """[ID, status or None, file] per <ID>.md directly in the folder, by name, and the other .md files.
+    README.md describes the folder and is neither."""
+    records, strays = [], []
+    for path in sorted((root / folder).iterdir()):
+        if not path.is_file() or path.suffix.lower() != ".md" or path.name.lower() == "readme.md":
+            continue
+        file = f"{folder}/{path.name}"
+        if path.suffix != ".md" or not re.fullmatch(DECISION_ID, path.stem):
+            strays.append(file)
+            continue
+        lines = content_lines(path.read_text(encoding="utf-8-sig", errors="replace"))
+        status = next((m.group(1).strip() for m in map(STATUS.match, lines) if m), None)
+        records.append([path.stem, status, file])
+    return records, strays
+
+
 def check(root):
     out = []
     paths = load_paths(root, out)
-    texts = {}
-    for key in ("decisions", "adr", "risks"):
-        file = root / paths[key]
-        if file.is_file():
+    dec, risks = paths["decisions"], paths["risks"]
+    adr, single_file = records_layout(root, paths)
+    legacy = adr if single_file else paths.get(LEGACY_KEY, LEGACY_FILE)
+    split_to = DEFAULTS["records"] if legacy == paths["records"] else paths["records"]
+    texts, records, strays = {}, None, []
+    for key, path in (("decisions", dec), ("records", adr), ("risks", risks)):
+        file = root / path
+        if key == "records" and not single_file:
+            if file.is_dir():
+                records, strays = folder_records(root, adr)
+                out.append(f"OK {adr} {len(records)} records")
+            else:
+                out.append(f"WARN {adr} missing")
+        elif file.is_file():
             texts[key] = file.read_text(encoding="utf-8-sig", errors="replace")
-            out.append(f"OK {paths[key]} {len(texts[key].splitlines())} lines")
+            out.append(f"OK {path} {len(texts[key].splitlines())} lines")
         else:
-            out.append(f"WARN {paths[key]} missing")
-    dec, adr, risks = paths["decisions"], paths["adr"], paths["risks"]
-    records = adr_records(content_lines(texts["adr"])) if "adr" in texts else None
-    record_ids = {rid for rid, _ in records or []}
+            out.append(f"WARN {path} missing")
+        if key == "records" and (root / legacy).is_file():
+            out.append(f"WARN {legacy} is the old single-file layout: Upgrade in SETUP.md splits it into {split_to}/")
+    if single_file and "records" in texts:
+        records = file_records(content_lines(texts["records"]), adr)
+    record_ids = {rid for rid, _, _ in records or []}
 
     index_ids = set()
     if "decisions" in texts:
-        header, rows = table(content_lines(texts["decisions"]), r"ADR-\d+")
+        header, rows = table(content_lines(texts["decisions"]), DECISION_ID)
         if header is None:
             out.append(f"WARN {dec} has no table with an ID column")
         files = None
@@ -260,29 +312,40 @@ def check(root):
                     out.append(f"FLAG {dec} {rid} applies-to '{glob}' matches no file")
             link = re.search(r"\]\(([^)]*)\)", column(row, "record"))
             record = link.group(1).strip() if link else plain(column(row, "record"))
-            if record not in ("", "-"):
+            if record in ("", "-"):
+                continue
+            if single_file:
                 if record != adr:
                     out.append(f"FLAG {dec} {rid} record '{record}' is not {adr}")
                 elif records is not None and rid not in record_ids:
                     out.append(f"FLAG {dec} {rid} record missing in {adr}")
+                continue
+            path = posixpath.normpath(record.replace("\\", "/"))
+            if posixpath.dirname(path) != adr:
+                out.append(f"FLAG {dec} {rid} record '{record}' is not inside {adr}/")
+            elif posixpath.basename(path) != f"{rid}.md":
+                out.append(f"FLAG {dec} {rid} record '{record}' is not named {rid}.md")
+            elif records is not None and rid not in record_ids:
+                out.append(f"FLAG {dec} {rid} record '{record}' missing")
         if len(rows) > MAX_ROWS:
             out.append(f"WARN {dec} {len(rows)} index rows (limit {MAX_ROWS}): propose merges")
 
     if records is not None:
         seen = set()
-        for rid, status in records:
+        for rid, status, file in records:
             if rid in seen:
-                out.append(f"FLAG {adr} {rid} duplicate record")
+                out.append(f"FLAG {file} {rid} duplicate record")
             seen.add(rid)
             if status is None:
-                out.append(f"FLAG {adr} {rid} has no Status line")
-            elif finding := status_line(adr, rid, status, LIVE_DECISION, RETIRED_DECISION):
+                out.append(f"FLAG {file} {rid} has no Status line")
+            elif finding := status_line(file, rid, status, LIVE_DECISION, RETIRED_DECISION):
                 out.append(finding)
             if "decisions" in texts and rid not in index_ids:
-                out.append(f"FLAG {adr} {rid} has no row in {dec}")
+                out.append(f"FLAG {file} {rid} has no row in {dec}")
+    out += [f"FLAG {file} name is not a record ID" for file in strays]
 
     if "risks" in texts:
-        header, rows = table(content_lines(texts["risks"]), r"R-\d+")
+        header, rows = table(content_lines(texts["risks"]), RISK_ID)
         if header is None:
             out.append(f"WARN {risks} has no table with an ID column")
         seen = set()

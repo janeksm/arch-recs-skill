@@ -22,9 +22,9 @@ CLAUDE.md, AGENTS.md          <!-- arch-recs --> block: where the files are, rea
 .agents/skills/arch-recs/     the same skill for Codex and other agents
 skills-lock.json              the skill version, pinned by npx skills
 DECISIONS.md                  one MUST / MUST NOT row per live rule     planning; binds every edit
-docs/ADR.md                   full reasoning, only when costly to reverse   planning, by ID
+docs/adr/<ID>.md              one record per decision that needs one    planning, by ID
 docs/RISKS.md                 open risks and debt                       planning, design, review
-docs/archive/*.md             retired entries, newest first             audits
+docs/archive/                 retired entries, newest first             audits
 ```
 
 ## Contents
@@ -42,8 +42,11 @@ docs/archive/*.md             retired entries, newest first             audits
 1. **Index, read when planning each task:** `DECISIONS.md` holds one row per live decision: ID,
    rule, the files it applies to (globs), status, and a link to a full record if one exists.
    The plan and every edit obey the Accepted rules for the files they touch.
-2. **Records, read by ID when a plan touches a rule:** `docs/ADR.md` holds context, decision and consequences,
-   only for decisions that are expensive to reverse or likely to be questioned.
+2. **Records, read by ID when a plan touches a rule:** `docs/adr/<ID>.md`, one file per
+   decision, holds context, options considered, decision and consequences. Only decisions
+   that are architecturally significant, hard to reverse, or likely to be re-argued get one.
+   IDs are the recorded date plus a slug (`20260526-csproj-recursive-scan`), so two
+   branches clash only if both pick the same date and slug.
 3. **Risks, read when planning, for design and review:** `docs/RISKS.md` holds what may go wrong and is
    not decided. A risk is never written as a rule.
 4. **Archive:** superseded, deprecated and rejected decisions and closed risks move to
@@ -54,13 +57,16 @@ docs/archive/*.md             retired entries, newest first             audits
    Claude Code reads `AGENTS.md` when there is no `CLAUDE.md`. The block says where the files
    are, to read them when planning a task, and to update them with the skill. Agents load these files at the
    start of every session, so the rules apply even when the skill does not fire.
-6. **Checker:** `check.py` reads the three files and prints what needs action:
+6. **Checker:** `check.py` reads the index, the records folder and the risk register and
+   prints what needs action:
    - `ARCHIVE`: a row or record has a retired status (for example `Superseded`, `Closed`).
    - `FLAG`: an Applies-to glob matches no file or is not valid, a status is unknown, an ID
-     or record repeats, a record has no index row or no Status line, or a row points to a
-     record that is not there.
-   - `WARN`: a file is missing or has no ID table, the index has more than 150 rows, or the
-     config has an unknown key.
+     repeats, a record has no index row or no Status line, a row points to a record that is
+     not there or is outside the records folder or named for another ID, or a file in the
+     records folder is not named by an ID.
+   - `WARN`: a file is missing or has no ID table, the index has more than 150 rows, the
+     config has an unknown key, or the repo still has the old single `docs/ADR.md` (still
+     read; Upgrade splits it).
 
    It changes nothing. Exit 0 means no findings, 1 findings, 2 a bad config. A CI step can
    run it on every push.
@@ -117,23 +123,23 @@ Defaults, from the repo root:
 
 ```text
 DECISIONS.md                        index
-docs/ADR.md                         full records
+docs/adr/<ID>.md                    one record per decision
 docs/RISKS.md                       risks and debt
 docs/archive/DECISIONS-archive.md   retired index rows
-docs/archive/ADR-archive.md         records of retired decisions
+docs/archive/adr/<ID>.md            records of retired decisions
 docs/archive/RISKS-archive.md       closed risks
 .agents/arch-recs.json              only when a path differs from the defaults
 ```
 
 Setup shows these and asks once. If you name other paths, it writes only the changed keys
-(`decisions`, `adr`, `risks`, `archive`) to `.agents/arch-recs.json`:
+(`decisions`, `records`, `risks`, `archive`) to `.agents/arch-recs.json`:
 
 ```json
-{ "adr": "docs/architecture/ADR.md", "risks": "docs/architecture/RISKS.md", "archive": "docs/architecture/archive" }
+{ "records": "docs/architecture/adr", "risks": "docs/architecture/RISKS.md", "archive": "docs/architecture/archive" }
 ```
 
 The skill, `check.py` and `setup.py` read that file first. Paths must be relative and
-inside the repo.
+inside the repo. The old key `adr` (one records file) is still read until Upgrade.
 
 ## Adapt it
 
@@ -142,7 +148,8 @@ inside the repo.
   it. A retired status gives `ARCHIVE`; a word in neither set gives `FLAG`.
 - **Columns:** the checker finds columns by the first word of the header (`ID`, `Status`,
   `Applies-to`, `Record`), so you can add or reorder columns.
-- **Templates:** at the end of `SETUP.md` (the three files) and `SKILL.md` (archives). A
+- **Templates:** at the end of `SETUP.md` (index, records folder README, record, risks) and
+  `SKILL.md` (archives). A
   test runs the checker on them, so keep them passing.
 
 Edits to the skill folder in a project are overwritten by an upgrade. Keep project settings
