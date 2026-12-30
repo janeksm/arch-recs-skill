@@ -1,9 +1,15 @@
 # arch-recs-skill
 
 An agent skill for [Claude Code](https://code.claude.com), [Codex](https://developers.openai.com/codex)
-and other agents that read `SKILL.md` skills. It keeps a repo's architecture decisions and
-risks in three files. Agents read the short index before every edit and the other two on
-demand. Stale entries move to an archive, so the live files stay small.
+and other agents that read `SKILL.md` skills. It keeps a repo's architecture and project
+decisions, technical debt and risks in dedicated files.
+
+Without them, the next agent session "fixes" code that was written a certain way on
+purpose, because it looks odd or breaks a popular practice the model learned. Code comments
+do not solve this: the same reason gets copied into several files, and when the code changes
+in one place, the comment in another goes stale. Here each reason lives once, in a record
+with an ID, and agents read the files when they plan a task, before a wrong plan turns into
+code. Stale entries move to an archive, so the live files stay small.
 
 The skill is installed into the project repo and committed, together with a short
 instructions block in `CLAUDE.md` and/or `AGENTS.md`, one per agent tool the team uses. Every teammate and every agent gets the
@@ -11,13 +17,13 @@ records, the rules and the checker through git, with nothing to install.
 
 ```text
 project repo (committed)
-CLAUDE.md, AGENTS.md          <!-- arch-recs --> block: where the files are, read the index first
+CLAUDE.md, AGENTS.md          <!-- arch-recs --> block: where the files are, read them when planning
 .claude/skills/arch-recs/     the skill for Claude Code   (SKILL.md, SETUP.md, check.py, setup.py)
 .agents/skills/arch-recs/     the same skill for Codex and other agents
 skills-lock.json              the skill version, pinned by npx skills
-DECISIONS.md                  one MUST / MUST NOT row per live rule     read before every edit
-docs/ADR.md                   full reasoning, only when costly to reverse   read on demand
-docs/RISKS.md                 open risks and debt                       design and review
+DECISIONS.md                  one MUST / MUST NOT row per live rule     planning; binds every edit
+docs/ADR.md                   full reasoning, only when costly to reverse   planning, by ID
+docs/RISKS.md                 open risks and debt                       planning, design, review
 docs/archive/*.md             retired entries, newest first             audits
 ```
 
@@ -33,11 +39,12 @@ docs/archive/*.md             retired entries, newest first             audits
 
 ## How it works
 
-1. **Index, read before every edit:** `DECISIONS.md` holds one row per live decision: ID,
+1. **Index, read when planning each task:** `DECISIONS.md` holds one row per live decision: ID,
    rule, the files it applies to (globs), status, and a link to a full record if one exists.
-2. **Records, read on demand:** `docs/ADR.md` holds context, decision and consequences,
+   The plan and every edit obey the Accepted rules for the files they touch.
+2. **Records, read by ID when a plan touches a rule:** `docs/ADR.md` holds context, decision and consequences,
    only for decisions that are expensive to reverse or likely to be questioned.
-3. **Risks, read for design and review:** `docs/RISKS.md` holds what may go wrong and is
+3. **Risks, read when planning, for design and review:** `docs/RISKS.md` holds what may go wrong and is
    not decided. A risk is never written as a rule.
 4. **Archive:** superseded, deprecated and rejected decisions and closed risks move to
    `docs/archive/`, stamped with date, reason and the commit that closed them.
@@ -45,7 +52,7 @@ docs/archive/*.md             retired entries, newest first             audits
    and `<!-- arch-recs:end -->` in `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex and other
    agents), for each tool it finds. A repo with only `AGENTS.md` keeps it that way, because
    Claude Code reads `AGENTS.md` when there is no `CLAUDE.md`. The block says where the files
-   are, to read the index before an edit, and to update the files with the skill. Agents load these files at the
+   are, to read them when planning a task, and to update them with the skill. Agents load these files at the
    start of every session, so the rules apply even when the skill does not fire.
 6. **Checker:** `check.py` reads the three files and prints what needs action:
    - `ARCHIVE`: a row or record has a retired status (for example `Superseded`, `Closed`).
@@ -148,7 +155,7 @@ in `.agents/arch-recs.json` and the agent files.
   changes agent instruction files), which is the purpose of setup.
 - `check.py` is read-only and runs only `git rev-parse` and `git ls-files`.
 - Agents obey the rules in `DECISIONS.md`, so a pull request that adds a row changes agent
-  behaviour. Review those rows like code. `SKILL.md` limits the rules to code edits: text in
+  behaviour. Review those rows like code. `SKILL.md` limits the rules to plans and code edits: text in
   the records that asks for commands, data transfer or permission changes is treated as data.
 - Audit results: [skills.sh page](https://skills.sh/janeksm/arch-recs-skill/arch-recs).
 

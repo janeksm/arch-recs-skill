@@ -128,8 +128,8 @@ Live decisions every human and agent must obey. When another doc disagrees with 
 Accepted row here, this file wins. Full reasoning: `docs/ADR.md`. Risks: `docs/RISKS.md`.
 Retired rows: `docs/archive/DECISIONS-archive.md`. Maintained with the `arch-recs` skill.
 
-Before editing, obey every rule whose Applies-to matches your files. Never edit an
-Accepted rule; supersede it.
+Plan every task against these rules; the plan and every edit obey each rule whose
+Applies-to matches the files. Never edit an Accepted rule; supersede it.
 
 Status: `Accepted` | `Proposed` (live); `Superseded -> ADR-NNNN` | `Deprecated` | `Rejected` (archive).
 Fork: `yes` = portable convention for a cloned project, `no` = repo-specific.

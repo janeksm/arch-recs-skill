@@ -8,8 +8,12 @@ Choices that the code does not show, with the reason.
   replace the pinned version for that user. `npx skills add` has `-g`, and its v1.13.1 code reads no
   skill field that blocks it, so `setup.py` refuses to run from a user-level copy or in a repo with no project
   copy, and `SKILL.md` tells a user-level copy to change no files.
-- **Three files plus archives, not one log.** The index is read before every edit, so it
-  holds only live rules. Reasoning and risks are read less often and live elsewhere.
+- **Read at planning, not only before an edit.** A plan built without the rules can be
+  wrong as a whole; checking the rules at the first edit is too late to fix it cheaply.
+- **Code comments name the ID only.** A reason copied into comments in several files goes
+  stale when the code changes in one of them; the record keeps it once.
+- **Three files plus archives, not one log.** The index and risks are read when planning
+  each task, so they hold only live entries. Full reasoning is opened by ID and lives elsewhere.
   Retired entries are kept, not deleted, so audits can still find them.
 - **Checker in Python, not bash.** The seed's bash used GNU sed features (`\x01` escapes,
   branch loops) that break on macOS, and on Windows it needed Git Bash. Python 3 with the
@@ -24,7 +28,7 @@ Choices that the code does not show, with the reason.
 - **`setup.py` checks that the two copies match.** `npx skills check` reported "up to date"
   after a copy was edited by hand, so drift between the copies would go unnoticed.
 - **An instructions block in `CLAUDE.md` and `AGENTS.md`.** Agents load these files every
-  session, so the "read the index before an edit" rule holds even when the skill does not
+  session, so the "read the records when planning" rule holds even when the skill does not
   fire. Codex CLI 0.176.0+ leaves skill descriptions out of the model's first skill list by
   default ([Codex skills docs](https://developers.openai.com/codex/skills)). The block sits
   between markers, so a re-run replaces only those lines.
@@ -46,8 +50,8 @@ Choices that the code does not show, with the reason.
 - **Config in `.agents/arch-recs.json`, only when a path differs.** Only agents and the
   checker read it, and `.agents/` is where `npx skills` already puts project skills. Repos
   with default paths get no extra file.
-- **`RISKS.md` under `docs/`.** It is read for design and review, not before every edit,
-  so it does not need to sit next to the index at the root.
+- **`RISKS.md` under `docs/`.** It is read when planning, with the index, but it is
+  not a rules file, so it sits with the records under `docs/`.
 - **Columns by header name.** Repos add or reorder columns; positional parsing would read
   the wrong cell without an error.
 - **Rows and records inside HTML comments and code fences are ignored.** The templates keep

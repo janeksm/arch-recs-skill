@@ -48,9 +48,10 @@ class SetupTest(unittest.TestCase):
         text = self.read("CLAUDE.md")
         self.assertTrue(text.startswith("# Project\n\nKeep tests green.\n\n" + BEGIN + "\n"))
         self.assertTrue(text.endswith(END + "\n"))
-        self.assertIn("read `DECISIONS.md` and obey", text)
+        self.assertIn("Before planning any task, read `DECISIONS.md` and `docs/RISKS.md`", text)
+        self.assertIn("The plan and every edit obey each Accepted rule", text)
         self.assertIn("python3 .claude/skills/arch-recs/check.py", text)
-        self.assertIn("constrain code edits only", text)
+        self.assertIn("constrain plans and code edits only", text)
         self.assertFalse((self.root / "AGENTS.md").exists())
 
     def test_codex_only(self):
