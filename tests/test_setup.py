@@ -29,7 +29,7 @@ class SetupTest(unittest.TestCase):
             p.write_bytes(text.encode("utf-8"))
 
     def copy(self, where, text="skill"):
-        self.put({f"{where}/SKILL.md": text, f"{where}/check.py": "pass\n"})
+        self.put({f"{where}/SKILL.md": text, f"{where}/check.py": "pass\n", f"{where}/lookup.py": "pass\n"})
 
     def read(self, name):
         return (self.root / name).read_bytes().decode("utf-8")
@@ -48,11 +48,16 @@ class SetupTest(unittest.TestCase):
         text = self.read("CLAUDE.md")
         self.assertTrue(text.startswith("# Project\n\nKeep tests green.\n\n" + BEGIN + "\n"))
         self.assertTrue(text.endswith(END + "\n"))
-        self.assertIn("Before planning any task, read `DECISIONS.md` and `docs/RISKS.md`", text)
-        self.assertIn("`docs/adr/<ID>.md`", text)
+        self.assertIn("Before planning any task, run `python3 .claude/skills/arch-recs/lookup.py <files the plan may touch>`"
+                      " and obey what it lists; when the files are not known yet, read `DECISIONS.md`, `docs/RISKS.md`"
+                      " and `docs/DEBT.md` in full.", text)
+        self.assertIn("open the listed records (`docs/adr/<ID>.md`) by ID", text)
         self.assertNotIn("docs/ADR.md", text)
         self.assertLessEqual(sum(line.startswith("- ") for line in text.splitlines()), 5)
-        self.assertIn("The plan and every edit obey each Accepted rule", text)
+        self.assertIn("the plan and every edit obey each Accepted rule whose Applies-to matches the files", text)
+        self.assertIn("A Proposed rule does not bind: if the plan conflicts with one, say so and ask the user.", text)
+        self.assertIn("When you make or reverse a decision, find or close a risk, or take on or pay off debt,"
+                      " update these files with the `arch-recs` skill.", text)
         self.assertIn("python3 .claude/skills/arch-recs/check.py", text)
         self.assertIn("constrain plans and code edits only", text)
         self.assertFalse((self.root / "AGENTS.md").exists())
@@ -63,6 +68,7 @@ class SetupTest(unittest.TestCase):
         code, lines, _ = self.run_setup()
         self.assertEqual(lines, ["WROTE AGENTS.md"])
         self.assertIn("python3 .agents/skills/arch-recs/check.py", self.read("AGENTS.md"))
+        self.assertIn("python3 .agents/skills/arch-recs/lookup.py", self.read("AGENTS.md"))
         self.assertFalse((self.root / "CLAUDE.md").exists())
 
     def test_both_tools(self):
@@ -73,6 +79,7 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(lines, ["WROTE CLAUDE.md", "WROTE AGENTS.md"])
         self.assertEqual(code, 0)
         self.assertIn("python3 .agents/skills/arch-recs/check.py", self.read("CLAUDE.md"))
+        self.assertIn("python3 .agents/skills/arch-recs/lookup.py", self.read("CLAUDE.md"))
 
     def test_claude_folder_without_claude_md_creates_it(self):
         self.copy(CLAUDE_COPY)
@@ -148,12 +155,14 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(text.count(BEGIN), 1)
 
     def test_configured_paths_in_block(self):
-        self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json": '{"records": "arch/adr", "risks": "arch/RISKS.md"}'})
+        self.put({"CLAUDE.md": "c\n", ".agents/arch-recs.json":
+                  '{"records": "arch/adr", "risks": "arch/RISKS.md", "debt": "arch/DEBT.md"}'})
         self.copy(CLAUDE_COPY)
         self.run_setup()
         text = self.read("CLAUDE.md")
         self.assertIn("`arch/adr/<ID>.md`", text)
-        self.assertIn("arch/RISKS.md", text)
+        self.assertIn("`arch/RISKS.md`", text)
+        self.assertIn("`arch/DEBT.md`", text)
         self.assertNotIn("docs/adr", text)
 
     def test_old_records_file_in_block(self):
@@ -164,7 +173,7 @@ class SetupTest(unittest.TestCase):
                 code, lines, _ = self.run_setup()
                 self.assertEqual((code, lines), (0, ["WROTE CLAUDE.md"]))
                 name = "arch/ADR.md" if ".agents/arch-recs.json" in files else "docs/ADR.md"
-                self.assertIn(f"open `{name}` by ID", self.read("CLAUDE.md"))
+                self.assertIn(f"open the listed records in `{name}` by ID", self.read("CLAUDE.md"))
                 for f in [*files, "CLAUDE.md"]:
                     (self.root / f).unlink()
 
@@ -265,6 +274,13 @@ class SetupTest(unittest.TestCase):
         self.assertIn("npx skills add janeksm/arch-recs-skill -p --copy -a claude-code", err)
         self.assertEqual(self.read("CLAUDE.md"), "c\n")
 
+    def test_copy_without_lookup_is_no_copy(self):
+        self.put({"CLAUDE.md": "c\n", f"{CLAUDE_COPY}/SKILL.md": "x", f"{CLAUDE_COPY}/check.py": "pass\n"})
+        code, lines, err = self.run_setup()
+        self.assertEqual(code, 2)
+        self.assertIn("npx skills add janeksm/arch-recs-skill -p --copy -a claude-code", err)
+        self.assertEqual(self.read("CLAUDE.md"), "c\n")
+
     def test_no_project_copy_exits_2_and_writes_nothing(self):
         self.put({"CLAUDE.md": "c\n", "AGENTS.md": "a\n"})
         code, lines, err = self.run_setup()
@@ -276,7 +292,7 @@ class SetupTest(unittest.TestCase):
         home = Path(self.tmp.name) / "home"
         user_copy = home / ".claude" / "skills" / "arch-recs"
         user_copy.mkdir(parents=True)
-        for name in ("setup.py", "check.py", "SKILL.md"):
+        for name in ("setup.py", "check.py", "lookup.py", "SKILL.md"):
             (user_copy / name).write_bytes((SETUP.parent / name).read_bytes())
         self.put({"CLAUDE.md": "c\n"})
         self.copy(CLAUDE_COPY)

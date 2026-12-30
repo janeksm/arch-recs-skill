@@ -3,7 +3,8 @@
 
 Usage: check.py [repo-root]
   repo-root defaults to the git top level of the current directory, else the current directory.
-Prints an OK or WARN line per file, then one line per finding (ARCHIVE, FLAG, WARN). Changes nothing.
+Prints an OK or WARN line per file, then one line per finding (ARCHIVE, FLAG, WARN). A table row
+whose ID cell is not a valid ID gets a FLAG and no other checks. Changes nothing.
 Exit 0: no findings. Exit 1: findings. Exit 2: bad config or usage.
 Paths come from .agents/arch-recs.json when it exists; missing keys keep the defaults.
 Records are one file per decision in the records folder, named <ID>.md. The old layout, one
@@ -82,10 +83,11 @@ def load_paths(root, out):
         paths[key] = path
     if LEGACY_KEY in data and "records" in data:
         raise ConfigError(f"{CONFIG}: '{LEGACY_KEY}' is the old records file; keep only 'records'")
-    files = [paths["decisions"], paths.get(LEGACY_KEY, paths["records"]), paths["risks"], paths["debt"]]
+    # Lower case: on Windows and macOS two spellings that differ only in case are one file.
+    files = [p.lower() for p in (paths["decisions"], paths.get(LEGACY_KEY, paths["records"]), paths["risks"], paths["debt"])]
     if len(set(files)) < len(files):
         raise ConfigError(f"{CONFIG}: decisions, records, risks and debt must be four different paths")
-    if LEGACY_KEY not in paths and any(f.startswith(paths["records"] + "/") for f in files):
+    if LEGACY_KEY not in paths and any(f.startswith(paths["records"].lower() + "/") for f in files):
         raise ConfigError(f"{CONFIG}: decisions, risks and debt must not be inside the records folder")
     return paths
 
@@ -131,23 +133,34 @@ def plain(cell):
     return re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell).replace("*", "").replace("`", "").strip()
 
 
-def table(lines, id_pattern):
-    """Rows with an ID in the ID column, as dicts keyed by the first word of each header cell, lower-cased."""
-    header, rows = None, []
+def table(lines):
+    """The ID column tables: the header (the first word of each header cell, lower-cased) and the
+    non-empty rows as dicts keyed by it, whatever their ID cell holds. Tables with no ID column
+    are skipped."""
+    header, rows, active = None, [], False
     for i, line in enumerate(lines):
         row = cells(line)
-        if not row:
+        if not row or SEPARATOR.match(line):
             continue
         names = [re.split(r"[\s(]", plain(c).lower())[0] for c in row]
-        if "id" in names and i + 1 < len(lines) and SEPARATOR.match(lines[i + 1]):
-            header = names
+        if i + 1 < len(lines) and SEPARATOR.match(lines[i + 1]):
+            active = "id" in names
+            header = names if active else header
             continue
-        if header:
+        if active and any(plain(c) for c in row):
             values = dict(zip(header, row))
-            rid = plain(values.get("id", ""))
-            if re.fullmatch(id_pattern, rid):
-                rows.append({**values, "id": rid})
+            rows.append({**values, "id": plain(values.get("id", ""))})
     return header, rows
+
+
+def valid_rows(file, rows, id_pattern, out):
+    """Yields the rows whose ID matches the pattern and adds a FLAG to out for each other row,
+    in row order."""
+    for row in rows:
+        if re.fullmatch(id_pattern, row["id"]):
+            yield row
+        else:
+            out.append(f"FLAG {file} row '{row['id']}' is not a valid ID")
 
 
 def column(row, name):
@@ -169,6 +182,17 @@ def status_line(file, rid, status, live, retired):
 
 
 def split_globs(cell):
+    """Applies-to globs, without the entries that mean everywhere."""
+    return [g for g in glob_entries(cell) if g not in NO_GLOB]
+
+
+def applies_everywhere(cell):
+    """True when the Applies-to cell is empty or holds * or - among its entries."""
+    entries = glob_entries(cell)
+    return not entries or any(e in NO_GLOB for e in entries)
+
+
+def glob_entries(cell):
     """Applies-to entries split on commas and spaces outside {a,b} braces, backticks dropped."""
     globs, current, depth = [], "", 0
     for ch in cell.replace("`", " "):
@@ -182,7 +206,7 @@ def split_globs(cell):
         else:
             current += ch
     globs.append(current)
-    return [g for g in (g.strip() for g in globs) if g and g not in NO_GLOB]
+    return [g for g in (g.strip() for g in globs) if g]
 
 
 def glob_regex(glob):
@@ -236,13 +260,14 @@ def repo_files(root):
 
 
 def glob_findings(file, rid, cell, listed):
-    """FLAG lines for Applies-to globs that are not valid or match none of the files listed() returns."""
-    out = []
+    """FLAG lines for Applies-to globs that are not valid or match none of the files listed() returns.
+    A row that also holds * or - applies everywhere, so its other globs need not match a file."""
+    out, everywhere = [], applies_everywhere(cell)
     for glob in split_globs(cell):
         regex = glob_regex(glob)
         if regex is None:
             out.append(f"FLAG {file} {rid} applies-to '{glob}' is not a valid glob")
-        elif not any(regex.fullmatch(f) for f in listed()):
+        elif not everywhere and not any(regex.fullmatch(f) for f in listed()):
             out.append(f"FLAG {file} {rid} applies-to '{glob}' matches no file")
     return out
 
@@ -250,10 +275,10 @@ def glob_findings(file, rid, cell, listed):
 def register_findings(file, text, live, retired, listed):
     """Findings for a risks or debt table. An empty Applies-to cell is flagged; a table with no
     Applies-to column at all is the old layout and skips those checks."""
-    header, rows = table(content_lines(text), RISK_ID)
+    header, rows = table(content_lines(text))
     out = [] if header else [f"WARN {file} has no table with an ID column"]
     seen = set()
-    for row in rows:
+    for row in valid_rows(file, rows, RISK_ID, out):
         rid = row["id"]
         if rid in seen:
             out.append(f"FLAG {file} {rid} duplicate ID")
@@ -329,10 +354,10 @@ def check(root):
 
     index_ids = set()
     if "decisions" in texts:
-        header, rows = table(content_lines(texts["decisions"]), DECISION_ID)
+        header, rows = table(content_lines(texts["decisions"]))
         if header is None:
             out.append(f"WARN {dec} has no table with an ID column")
-        for row in rows:
+        for row in valid_rows(dec, rows, DECISION_ID, out):
             rid = row["id"]
             if rid in index_ids:
                 out.append(f"FLAG {dec} {rid} duplicate ID")

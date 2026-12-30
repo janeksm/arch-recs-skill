@@ -1,11 +1,12 @@
 ---
 name: arch-recs
-description: Keep this repo's decision index (DECISIONS.md), decision records (one file each in docs/adr/), risk register (docs/RISKS.md) and tech debt register (docs/DEBT.md) current and lean, and archive stale entries out of them. Use proactively, without being asked, when a session makes a decision that constrains future edits (library choice, banned pattern, accepted known issue), finds or closes a technical risk, takes on or pays off tech debt, supersedes or reverses a decision, or at session end or rotation to promote handoff decisions and risks. Also use on "/arch-recs" or "$arch-recs", to set up the files and agent instructions in a repo, to migrate an old decision log or tech-debt doc, to upgrade the skill, or to sweep stale records to the archive.
+description: Keep this repo's decision index (DECISIONS.md), decision records (one file each in docs/adr/), risk register (docs/RISKS.md) and tech debt register (docs/DEBT.md) current and lean, and archive stale entries out of them. Use proactively, without being asked, when a session makes a decision that constrains future edits (library choice, banned pattern, accepted risk), finds or closes a technical risk, takes on or pays off tech debt, supersedes or reverses a decision, or at session end or rotation to promote handoff decisions and risks. Also use on "/arch-recs" or "$arch-recs", to set up the files and agent instructions in a repo, to migrate an old decision log or tech-debt doc, to upgrade the skill, or to sweep stale records to the archive.
 ---
 
 # Arch recs
 
-Setup, migrate, upgrade: read `SETUP.md` next to this file.
+Setup, migrate, upgrade: read `SETUP.md` next to this file. Checker findings and archive
+templates: `SWEEP.md`.
 
 Project copies only (`.claude/skills/arch-recs/`, `.agents/skills/arch-recs/` in this repo). If this
 file is a user-level copy, change no files: tell the user to run `npx skills remove -g arch-recs`.
@@ -72,6 +73,32 @@ What goes where:
   copies the reasoning: the record holds it once, so a change to it cannot miss a copy.
 - Requirements belong in the design doc, not here.
 
+## Planning
+
+Before planning a task, run `python3 <skill-dir>/lookup.py <path>...` with the files the
+plan may touch. A path can be a file, a folder or a glob, one per argument; `-` reads paths
+from stdin, one per line. It fixes line suffixes (`:12`), backslashes, absolute paths inside
+the repo and case slips. It matches names against the repo file list and never opens the
+given paths. Relative paths are read from the repo root; one that names no repo file from
+there but does from the current folder is read from the current folder, noted `(from cwd)`.
+A Git Bash path like `/c/work/repo/src` counts as `C:/work/repo/src`. A path that matches
+no repo file (a new file or folder) also gets the rules for files under it. It prints, in
+order:
+
+- `FOR <path> <- <input>`: how it read each input, noted `(new)`, `(folder)`,
+  `(from cwd)` or `(glob, N files)`; an input outside the repo gives `WARN outside repo`
+  instead.
+- `RULE <ID> <status> | <rule> | <record or ->`: each live decision whose Applies-to matches
+  an input, plus every rule with an empty cell or `*` or `-` among its globs. A rule whose
+  glob is not valid, or whose ID is not valid, is listed too. A `Proposed` rule is marked
+  `(not binding)`: it does not bind; if the plan conflicts with it, say so and ask the user.
+- `RISK <ID> <status> | <risk>` and `DEBT <ID> <status> | <debt>`: live rows, matched the same way.
+- `WARN`: a missing file, a risks or debt table with no Applies-to column (all its live rows
+  are listed), and each input that matched no row (`no match`).
+
+Open the record of each listed rule before settling the plan. When the files are not known
+yet, read the index, risks and debt in full. Exit 0 when it ran, 2 for bad usage or config.
+
 ## Check
 
 Run `python3 <skill-dir>/check.py [repo-root]` before Update and Sweep, where `<skill-dir>`
@@ -107,8 +134,9 @@ An accepted record or rule is not edited: a change is a new entry that supersede
 one, so the history of why stays readable. Edit in place only when:
 
 1. its status is `Proposed`;
-2. it never took effect: `git log <default branch> -- <file>` shows no commit, because it
-   is still on a feature branch;
+2. it never took effect, because it is still on a feature branch: for a record file,
+   `git log <default branch> -- <file>` shows no commit; for a row in the index, risks or
+   debt, `git log <default branch> -S <ID> -- <file>` shows no commit;
 3. it was wrong from the start and no code on the default branch follows it: rewrite or
    delete it, and say why in the commit message;
 4. the fix is a typo, a link, or a duplicate ID after a merge.
@@ -121,66 +149,10 @@ Act on the checker output:
   `<date> -- <reason> -- <commit, MR or record that closed it>` (an `Archived` cell for a
   row, an `**Archived:**` line under a record heading). A retired decision's row goes to
   `DECISIONS-archive.md`, its record file to `docs/archive/adr/<ID>.md` (`git mv`), and the
-  archived row's Record cell points there.
-- `FLAG ... matches no file`: find where the code moved and fix the glob. If the code is
-  gone, propose `Deprecated` for a decision or `Closed` for a risk or debt row, and ask
-  before archiving. A rule about files that are ignored
-  or may not exist (`.env`, `dist/`) takes Applies-to `*` or a path that exists.
-- `FLAG ... is not a valid glob`: fix the braces in the glob.
-- `FLAG ... has no Applies-to`: a risk or debt row with an empty Applies-to cell. Set the
-  files it touches, or `*` when it applies everywhere.
-- `FLAG ... unknown status`: set one of the statuses the template lists.
-- `FLAG ... duplicate ID`: give the newer entry a new slug and update its links.
-- `FLAG ... has no row`: an orphan record. Restore the row or archive the record.
-- `FLAG ... record '<path>' missing` (or `record missing in <file>`): the row points to a
-  record that is not there. Find it in the archive or history, or set the Record cell to `-`.
-- `FLAG ... is not inside <records folder>/` or `is not named <ID>.md`: set the Record cell
-  to `<records folder>/<ID>.md` with the row's ID, or `-`.
-- `FLAG ... name is not a record ID`: rename the file to its row's ID, or move it out of
-  the records folder.
-- `FLAG ... duplicate record` (old single file): merge the two records or give one a new ID.
-- `FLAG ... has no Status line`: add `**Status:**` under the record heading.
-- `WARN ... old single-file layout`: run Upgrade from `SETUP.md`.
-- `WARN ... index rows`: list rules that overlap or could merge into one and ask. Do not
-  merge on your own.
-- `WARN ... missing` or `no table with an ID column`: run Setup from `SETUP.md`. For
-  `docs/DEBT.md` on a repo that had only `docs/RISKS.md`, run Upgrade step 5.
-- `WARN ... unknown key`: fix the key in `.agents/arch-recs.json`.
+  archived row's Record cell points there. On the first move into an archive file,
+  create it from the template in `SWEEP.md`.
+- `FLAG` and `WARN` lines: read `SWEEP.md` next to this file for what to do with each.
 
 Rules for every move: never reuse an ID, never hard-delete (except under Edit or supersede,
-points 2 and 3), and keep the text verbatim. If a record mixes a
-standing rule with transient debt, keep the rule as a decision and move the debt to
-`docs/DEBT.md`.
-
-## Archive files
-
-Created on the first move, in the archive folder. Newest entries go on top. A retired
-record keeps its file name and text in `docs/archive/adr/` and gets an
-`**Archived:** <date> -- <reason> -- <commit, MR or record>` line under its heading.
-
-```markdown
-# Retired decisions
-
-Index rows moved out of `DECISIONS.md`, newest first. Not rules: do not obey them.
-
-| ID | Rule (MUST / MUST NOT) | Applies-to | Status | Fork | Record | Archived |
-|---|---|---|---|---|---|---|
-```
-
-```markdown
-# Closed risks
-
-Rows moved out of `docs/RISKS.md`, newest first.
-
-| ID | Risk | Applies-to | Likelihood | Impact | Mitigation | Owner | Status | From | Archived |
-|---|---|---|---|---|---|---|---|---|---|
-```
-
-```markdown
-# Paid debt
-
-Rows moved out of `docs/DEBT.md`, newest first. Not open: do not plan work for them.
-
-| ID | Debt | Applies-to | Cost | Fix when | Owner | Status | From | Archived |
-|---|---|---|---|---|---|---|---|---|
-```
+points 2 and 3), and keep the text verbatim. If a record mixes a standing rule with
+transient debt, keep the rule as a decision and move the debt to `docs/DEBT.md`.

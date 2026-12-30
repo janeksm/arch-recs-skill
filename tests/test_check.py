@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -175,6 +176,25 @@ class CheckTest(unittest.TestCase):
         self.assertIn(bid(1), files["docs/DEBT.md"])
         self.assertTrue(all(t.isascii() for t in files.values()))
 
+    def test_migrate_old_id_search_finds_every_old_form(self):
+        m = re.search(r'git grep -niwE "([^"]+)"(.*)', SETUP.read_text(encoding="utf-8"))
+        self.assertIsNotNone(m, "old ID search command not found in SETUP.md")
+        pathspecs = shlex.split(m.group(2))
+        hits = ["see ADR-0008", "ADR 0008 says", "per adr-8", "risk R-7", "R-0007 open", "Decision 0008 holds",
+                "decision-12 too", "ADR_0003"]
+        misses = ["P7-11 header", "decision: 20260526-csproj-recursive-scan", "for-1 loop", "docs/ADR.md layout",
+                  "ADR-records"]
+        self.put({"src/a.py": "".join(f"# {t}\n" for t in hits[:4] + misses),
+                  "docs/plans/2025-01-01-plan.md": "".join(f"{t}\n" for t in hits[4:]),
+                  ".claude/skills/arch-recs/SKILL.md": "see ADR-0008\n", ".agents/skills/arch-recs/SETUP.md": "R-007\n",
+                  "docs/archive/adr/x.md": "ADR-0001\n"})
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True, env=self.env)
+        subprocess.run(["git", "-C", str(self.root), "add", "-A"], check=True, capture_output=True, env=self.env)
+        r = subprocess.run(["git", "-C", str(self.root), "grep", "-niwE", m.group(1), *pathspecs], capture_output=True, text=True,
+                           env=self.env)
+        found = [line.split(":", 2)[2].lstrip("# ") for line in r.stdout.splitlines()]
+        self.assertEqual(sorted(found), sorted(hits))
+
     def test_no_id_table_warns(self):
         files = base()
         files["DECISIONS.md"] = f"# Decisions\n\n### {did(1)} -- old full record\n"
@@ -183,7 +203,7 @@ class CheckTest(unittest.TestCase):
 
     # IDs
 
-    def test_slug_ids_parsed_and_bad_ones_skipped(self):
+    def test_slug_ids_parsed_and_bad_ones_flagged(self):
         files = base()
         files["DECISIONS.md"] += "| 20260526-csproj-recursive-scan | MUST x | * | Deprecated | no | - |\n" \
             "| 20260526-a1-b2 | MUST x | * | Rejected | no | - |\n" \
@@ -196,8 +216,35 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.findings(lines), [
             "ARCHIVE DECISIONS.md 20260526-csproj-recursive-scan status 'Deprecated'",
             "ARCHIVE DECISIONS.md 20260526-a1-b2 status 'Rejected'",
+            "FLAG DECISIONS.md row '2026052-short-date' is not a valid ID",
+            "FLAG DECISIONS.md row '20260526-Upper' is not a valid ID",
+            "FLAG DECISIONS.md row '20260526-trailing-' is not a valid ID",
+            "FLAG DECISIONS.md row '20260526' is not a valid ID",
             "ARCHIVE docs/RISKS.md 20260601-flaky-ci status 'Closed'",
         ])
+        self.assertEqual(code, 1)
+
+    def test_invalid_ids_flagged_in_every_table(self):
+        files = base(dec="| R-7 | MUST x | * | Accepted | no | - |\n| | MUST y | * | Accepted | no | - |\n| | | | | | |\n",
+                     risks="| ADR-0001 | thing | * | M | M | x | team | Open | - |\n",
+                     debt="| D-12 | shortcut | * | M | soon | team | Open | - |\n")
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [
+            "FLAG DECISIONS.md row 'R-7' is not a valid ID",
+            "FLAG DECISIONS.md row '' is not a valid ID",
+            "FLAG docs/RISKS.md row 'ADR-0001' is not a valid ID",
+            "FLAG docs/DEBT.md row 'D-12' is not a valid ID",
+        ])
+
+    def test_table_without_id_column_after_the_index_is_not_rows(self):
+        files = base(drow(1))
+        files["DECISIONS.md"] += "\n## Notes\n\n| Name | Value |\n|---|---|\n| a | b |\n"
+        files["docs/RISKS.md"] += rrow(1) + "\n| Term | Meaning |\n|---|---|\n| x | y |\n"
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [])
+        files["DECISIONS.md"] += "\n" + DEC_HEAD.split("\n\n", 1)[1] + drow(2, "Deprecated")
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [f"ARCHIVE DECISIONS.md {did(2)} status 'Deprecated'"])
 
     def test_numbered_ids_still_parsed(self):
         files = base()
@@ -345,6 +392,11 @@ class CheckTest(unittest.TestCase):
             f"FLAG DECISIONS.md {did(4)} applies-to 'gone.py' matches no file",
         ])
 
+    def test_global_row_skips_no_match_for_its_other_globs(self):
+        files = base(drow(1, applies="*, missing/**") + drow(2, applies="-, gone.py, {a"))
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(2)} applies-to '{{a' is not a valid glob"])
+
     def test_escaped_pipe_keeps_columns(self):
         files = base(drow(1, rule=r"MUST use `a \| b`", applies="src/x.ts") + drow(2, applies=r"src/a\|b.ts"))
         files["src/x.ts"] = ""
@@ -455,6 +507,14 @@ class CheckTest(unittest.TestCase):
     def test_row_points_to_missing_record(self):
         code, lines, _ = self.run_check(base(drow(1, record=recpath(1))))
         self.assertEqual(self.findings(lines), [f"FLAG DECISIONS.md {did(1)} record '{recpath(1)}' missing"])
+
+    def test_record_with_old_id_line_passes(self):
+        files = base(drow(1, record=recpath(1)) + drow(2, record=recpath(2)))
+        files[recpath(1)] = f"# {did(1)} -- t\n\n**Status:** Accepted | **Recorded:** 2026-01-01\n**Old ID:** ADR-0008\n\n## Context\n\nc\n"
+        files[recpath(2)] = f"# {did(2)} -- t\n\n**Old ID:** ADR 9\n\n**Status:** Accepted\n"
+        code, lines, _ = self.run_check(files)
+        self.assertEqual(self.findings(lines), [])
+        self.assertEqual(code, 0)
 
     def test_numbered_id_record_file(self):
         files = base(legacy_drow(8, record="docs/adr/ADR-0008.md"))
@@ -572,7 +632,9 @@ class CheckTest(unittest.TestCase):
                      '{"risks": "docs/adr/RISKS.md"}', '{"records": "docs", "risks": "docs/RISKS.md"}',
                      '{"debt": "docs/RISKS.md"}', '{"debt": "DECISIONS.md"}', '{"debt": "docs/adr"}',
                      '{"debt": "docs/adr/DEBT.md"}', '{"debt": "../DEBT.md"}', '{"debt": ""}',
-                     '{"adr": "docs/DEBT.md"}']:
+                     '{"adr": "docs/DEBT.md"}', '{"debt": "docs/risks.md"}',
+                     '{"risks": "docs/REGISTER.md", "debt": "docs/register.md"}', '{"risks": "Docs/ADR/RISKS.md"}',
+                     '{"decisions": "docs/Adr/DECISIONS.md"}']:
             with self.subTest(text=text):
                 files = base()
                 files[".agents/arch-recs.json"] = text

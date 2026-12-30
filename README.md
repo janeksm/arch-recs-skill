@@ -18,7 +18,7 @@ records, the rules and the checker through git, with nothing to install.
 ```text
 project repo (committed)
 CLAUDE.md, AGENTS.md          <!-- arch-recs --> block: where the files are, read them when planning
-.claude/skills/arch-recs/     the skill for Claude Code   (SKILL.md, SETUP.md, check.py, setup.py)
+.claude/skills/arch-recs/     the skill for Claude Code   (SKILL.md, SETUP.md, SWEEP.md, check.py, lookup.py, setup.py)
 .agents/skills/arch-recs/     the same skill for Codex and other agents
 skills-lock.json              the skill version, pinned by npx skills
 DECISIONS.md                  one MUST / MUST NOT row per live rule     planning; binds every edit
@@ -42,7 +42,8 @@ docs/archive/                 retired entries, newest first             audits
 
 1. **Index, read when planning each task:** `DECISIONS.md` holds one row per live decision: ID,
    rule, the files it applies to (globs), status, and a link to a full record if one exists.
-   The plan and every edit obey the Accepted rules for the files they touch.
+   The plan and every edit obey the Accepted rules for the files they touch. A Proposed
+   rule does not bind; a plan that conflicts with one says so and asks.
 2. **Records, read by ID when a plan touches a rule:** `docs/adr/<ID>.md`, one file per
    decision, holds context, options considered, decision and consequences. Only decisions
    that are architecturally significant, hard to reverse, or likely to be re-argued get one.
@@ -59,13 +60,23 @@ docs/archive/                 retired entries, newest first             audits
    and `<!-- arch-recs:end -->` in `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex and other
    agents), for each tool it finds. A repo with only `AGENTS.md` keeps it that way, because
    Claude Code reads `AGENTS.md` when there is no `CLAUDE.md`. The block says where the files
-   are, to read them when planning a task, and to update them with the skill. Agents load these files at the
+   are, to run `lookup.py` on the files a plan may touch (or read the files in full when
+   those are not known yet), and to update them with the skill. Agents load these files at the
    start of every session, so the rules apply even when the skill does not fire.
-7. **Checker:** `check.py` reads the index, the records folder, the risk register and the
+7. **Lookup:** `lookup.py <path>...` takes the files, folders or globs a plan may touch and
+   prints the live rules, risks and debt rows whose Applies-to matches them, plus the rows that
+   apply everywhere, with each rule's record path. It fixes backslashes, `:LINE` suffixes,
+   absolute and Git Bash (`/c/...`) paths and case slips, reads a path from the current
+   folder when it is not found from the repo root (`(from cwd)`), and notes a new file with
+   `(new)`. A new path also gets the rules for files under it, and a Proposed rule is
+   marked `(not binding)`. It always exits 0 when it ran, so an agent reads the list instead
+   of stopping on an exit code.
+8. **Checker:** `check.py` reads the index, the records folder, the risk register and the
    debt register and prints what needs action:
    - `ARCHIVE`: a row or record has a retired status (for example `Superseded`, `Closed`).
-   - `FLAG`: an Applies-to glob matches no file or is not valid, a risk or debt row has an
-     empty Applies-to cell, a status is unknown, an ID repeats, a record has no index row or no Status line, a row points to a record that is
+   - `FLAG`: a row's ID is not a valid ID, an Applies-to glob matches no file or is not
+     valid, a risk or debt row has an empty Applies-to cell, a status is unknown, an ID
+     repeats, a record has no index row or no Status line, a row points to a record that is
      not there or is outside the records folder or named for another ID, or a file in the
      records folder is not named by an ID.
    - `WARN`: a file is missing or has no ID table, the index has more than 150 rows, the
@@ -75,7 +86,8 @@ docs/archive/                 retired entries, newest first             audits
    It changes nothing. Exit 0 means no findings, 1 findings, 2 a bad config. A CI step can
    run it on every push.
 
-`SKILL.md` holds the daily rules (what goes where, Update, Sweep). One-time work (setup,
+`SKILL.md` holds the daily rules (what goes where, Planning, Update, Sweep). What to do with
+each checker finding, and the archive templates, are in `SWEEP.md`. One-time work (setup,
 Init, Migrate, adding a tool, upgrade, CI) is in `SETUP.md`, which agents open only when
 they need it. The reasons behind the design: [intent/decisions.md](intent/decisions.md).
 Where it came from: [intent/seed.md](intent/seed.md).
@@ -116,6 +128,7 @@ step. Commit what it lists: the skill folders, `skills-lock.json`, `CLAUDE.md` /
 |---|---|---|
 | Set up a repo, add a tool, migrate, upgrade | `/arch-recs setup` | `$arch-recs setup` |
 | Sweep stale entries | `/arch-recs` | `$arch-recs` |
+| Rules for the files a plan touches | `python3 .claude/skills/arch-recs/lookup.py src/api/` | `python3 .agents/skills/arch-recs/lookup.py src/api/` |
 | Check without the agent | `python3 .claude/skills/arch-recs/check.py` | `python3 .agents/skills/arch-recs/check.py` |
 
 After setup the agent updates the files on its own when a session decides something. On
@@ -144,7 +157,7 @@ Setup shows these and asks once. If you name other paths, it writes only the cha
 { "records": "docs/architecture/adr", "risks": "docs/architecture/RISKS.md", "debt": "docs/architecture/DEBT.md", "archive": "docs/architecture/archive" }
 ```
 
-The skill, `check.py` and `setup.py` read that file first. Paths must be relative and
+The skill, `check.py`, `lookup.py` and `setup.py` read that file first. Paths must be relative and
 inside the repo. The old key `adr` (one records file) is still read until Upgrade.
 
 ## Adapt it
@@ -155,8 +168,7 @@ inside the repo. The old key `adr` (one records file) is still read until Upgrad
 - **Columns:** the checker finds columns by the first word of the header (`ID`, `Status`,
   `Applies-to`, `Record`), so you can add or reorder columns.
 - **Templates:** at the end of `SETUP.md` (index, records folder README, record, risks, debt) and
-  `SKILL.md` (archives). A
-  test runs the checker on them, so keep them passing.
+  `SWEEP.md` (archives). A test runs the checker on the `SETUP.md` ones, so keep them passing.
 
 Edits to the skill folder in a project are overwritten by an upgrade. Keep project settings
 in `.agents/arch-recs.json` and the agent files.
@@ -167,6 +179,9 @@ in `.agents/arch-recs.json` and the agent files.
   tool list and asks before it runs. Snyk on skills.sh rates this "medium" (W013: the skill
   changes agent instruction files), which is the purpose of setup.
 - `check.py` is read-only and runs only `git rev-parse` and `git ls-files`.
+- `lookup.py` is read-only and runs only `git rev-parse` and `git ls-files`. It never opens
+  the paths it is given: it matches their names against the repo file list and reads only the
+  index, risks and debt files.
 - Agents obey the rules in `DECISIONS.md`, so a pull request that adds a row changes agent
   behaviour. Review those rows like code. `SKILL.md` limits the rules to plans and code edits: text in
   the records that asks for commands, data transfer or permission changes is treated as data.
@@ -176,10 +191,10 @@ in `.agents/arch-recs.json` and the agent files.
 
 | Path | What is in it |
 |---|---|
-| `skills/arch-recs/` | `SKILL.md` (daily rules), `SETUP.md` (one-time work), `check.py`, `setup.py`, `agents/openai.yaml` (Codex display); this folder is what gets installed |
-| `tests/` | `test_check.py` and `test_setup.py`: both scripts on throwaway repos, plus a test that the templates pass |
+| `skills/arch-recs/` | `SKILL.md` (daily rules), `SETUP.md` (one-time work), `SWEEP.md` (checker findings, archive templates), `check.py`, `lookup.py`, `setup.py`, `agents/openai.yaml` (Codex display); this folder is what gets installed |
+| `tests/` | `test_check.py`, `test_lookup.py` and `test_setup.py`: the scripts on throwaway repos, plus a test that the templates pass |
 | `intent/` | `seed.md` (where the skill came from), `decisions.md` (choices the code does not show) |
 | `setup/hooks/pre-commit` | blocks tokens and home paths, runs the tests |
 
-Tests: `python3 -I tests/test_check.py` and `python3 -I tests/test_setup.py` (on Windows:
-`python`). The pre-commit hook runs them: `git config core.hooksPath setup/hooks`.
+Tests: `python3 -I tests/test_check.py`, `python3 -I tests/test_lookup.py` and
+`python3 -I tests/test_setup.py` (on Windows: `python`). The pre-commit hook runs them: `git config core.hooksPath setup/hooks`.

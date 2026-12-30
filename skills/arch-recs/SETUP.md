@@ -24,6 +24,8 @@ with `skills-lock.json` pinning the version.
    paths. Act on its output: `MISSING` gives the npx command for a missing copy, `WARN ...
    differ` means the two copies drifted (see Upgrade), exit 2 names the file to fix by hand.
 3. **Records.** Migrate when old records exist, then Init for any file or folder still missing.
+   If Migrate split an old `docs/ADR.md`, run `setup.py` again, so the block names the
+   records folder instead of the deleted file.
 4. **CI (optional).** Offer the CI step below.
 5. **Commit.** Tell the user to commit the skill copies, `skills-lock.json`,
    `.agents/arch-recs.json` (if written), `CLAUDE.md` / `AGENTS.md` and the records.
@@ -52,15 +54,18 @@ or `RISKS.md` at the repo root from the older arch-records layout). Show the pla
 per move, the new ID for each old one, and the rule text proposed for each row) and wait
 for a yes, because the files are shared.
 
-1. **IDs.** Give every entry a date-slug ID (see IDs). The date is the entry's recorded
-   date: its `**Recorded:**` field, its log heading date, else the date of the first commit
-   that names it (first line of `git log --reverse --format=%as -S <old ID>`). Put the old
-   to new ID list in the migration commit message, so links in old commits and MRs can be
-   traced.
+1. **IDs.** Build the old to new ID map first. Give every entry a date-slug ID (see IDs).
+   The date is the entry's recorded date: its `**Recorded:**` field, its log heading date,
+   else the date of the first commit that names it (first line of
+   `git log --reverse --format=%as -S <old ID>`). The old key is the old ID (`ADR-0008`,
+   `R-007`), or for a dated log with no IDs the entry's date and title. Put the map in the
+   migration commit message, so links in old commits and MRs can be traced.
 2. **One file per record.** Each full record (a `### ADR-NNNN` section in `DECISIONS.md` or
    `docs/ADR.md`, or an entry of a dated log) becomes `docs/adr/<ID>.md`. Its heading becomes
    `# <ID> -- <its title>`; its text stays unchanged. Add a `**Status:** Accepted |
-   **Recorded:** <date>` line when it has none. Every migrated entry keeps its record, so no
+   **Recorded:** <date>` line when it has none, and under it an `**Old ID:** <old ID>` line,
+   so a reference that cannot be edited (a commit message, an MR, a wiki) still resolves
+   with a grep. Every migrated entry keeps its record, so no
    text is lost; the record bar in `SKILL.md` applies to new decisions only.
 3. **Index rows.** Set each row's ID to the new ID and its Record cell to the record path,
    or `-`. For a dated log, write the row's MUST / MUST NOT rule from the entry, its
@@ -78,13 +83,28 @@ for a yes, because the files are shared.
    `## Details`, then update its inbound links. Index rows or records that describe debt
    rather than a rule go to `docs/DEBT.md` too. A root `RISKS.md` moves to the risks path,
    then gets the debt split from Upgrade step 5.
-6. **Old IDs everywhere.** Grep the repo for every old ID (`git grep -nwE "ADR-[0-9]+|R-[0-9]{3}"`)
-   and replace it with the new ID: code comments, Record and From cells, `Superseded ->`
-   statuses, links in docs. Leave dated plans and other teams' logs alone.
+6. **Old IDs everywhere.** Search every tracked file (code, tests, docs, scripts, CI
+   config, other agent files, dated plans) for every old form. The search finds `ADR-0008`,
+   `ADR 0008`, `adr-8` and `Decision 0008` in any case and zero padding, and `R-7` or
+   `R-0007`:
+
+   ```bash
+   git grep -niwE "(adr|decision)[ _-]?[0-9]+|r-[0-9]+" -- . ":!.claude/skills" ":!.agents/skills" ":!docs/archive"
+   ```
+
+   The `:!` paths skip the installed skill copies and the archive; use the archive path
+   from `.agents/arch-recs.json` when it differs. For a dated log, also search for each entry's title. List the hits, then replace each
+   with the new ID from the map: `decision: <new ID>` (or `risk:`, `debt:`) in a code
+   comment, the new ID in docs, Record and From cells and `Superseded ->` statuses. For a
+   comment that copies the reasoning, propose to cut it to the kind and ID; ask once for
+   the whole list. Tracker or plan keys that are not decision IDs (for example `P7-11`)
+   stay as they are.
 7. **Check that nothing was lost.** Every old ID or entry is in exactly one place, and the
-   record text is unchanged (compare with whitespace normalised). Then delete the old
-   single file and drop the `adr` key from `.agents/arch-recs.json`. If no record file was
-   created, run Init for the records folder `README.md`. Then run `check.py`.
+   record text is unchanged (compare with whitespace normalised). Re-run the search of
+   step 6: it is done when old IDs show up only in `**Old ID:**` lines and the archive.
+   Then delete the old single file and drop the `adr` key from `.agents/arch-recs.json`.
+   If no record file was created, run Init for the records folder `README.md`. Then run
+   `check.py`.
 8. **Old writers.** Find what still writes or loads the old layout: grep the agent files,
    project skills, commands and docs for the old file names and formats (for example
    "append to DECISIONS.md", a decision-log section in `CLAUDE.md`, a doc that defines the
@@ -107,8 +127,9 @@ any agent that reads `AGENTS.md` and `.agents/skills/`.
 4. Run `check.py`. If it prints `old single-file layout`, or the files still use numbered
    IDs (`ADR-NNNN`, `R-NNN`), the repo is on the previous layout. Offer the conversion once:
    Migrate steps 1 to 4, 6 and 7 split the records file into `docs/adr/<ID>.md` and give
-   every entry a date-slug ID. Ask the user once; on a no, leave the files as they are (the
-   check still reads them, with a WARN).
+   every entry a date-slug ID. Then run `setup.py` again, so the block names the records
+   folder instead of the deleted `docs/ADR.md`. Ask the user once; on a no, leave the
+   files as they are (the check still reads them, with a WARN).
 5. If `check.py` prints `WARN docs/DEBT.md missing`, or `docs/RISKS.md` has no
    `Applies-to` column (the old mixed register with a `Risk or debt` column), offer the
    split once: run Init for `docs/DEBT.md`, move each debt row (a known shortcut that exists
@@ -162,9 +183,10 @@ Accepted row here, this file wins, and a row wins over its record. Records:
 `docs/adr/<ID>.md`. Risks: `docs/RISKS.md`. Debt: `docs/DEBT.md`. Retired rows:
 `docs/archive/DECISIONS-archive.md`. Maintained with the `arch-recs` skill.
 
-Plan every task against these rules; the plan and every edit obey each rule whose
-Applies-to matches the files. Supersede an Accepted rule instead of editing it; the few exceptions are in the
-`arch-recs` skill.
+Plan every task against these rules; the plan and every edit obey each Accepted rule
+whose Applies-to matches the files. A Proposed rule does not bind yet: a plan that
+conflicts with one says so and asks the user. Supersede an Accepted rule instead of
+editing it; the few exceptions are in the `arch-recs` skill.
 
 ID: `YYYYMMDD-short-kebab-title`, the date it was recorded.
 Status: `Accepted` | `Proposed` (live); `Superseded -> <ID>` | `Deprecated` | `Rejected` (archive).

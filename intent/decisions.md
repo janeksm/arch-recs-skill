@@ -10,6 +10,25 @@ Choices that the code does not show, with the reason.
   copy, and `SKILL.md` tells a user-level copy to change no files.
 - **Read at planning, not only before an edit.** A plan built without the rules can be
   wrong as a whole; checking the rules at the first edit is too late to fix it cheaply.
+- **`lookup.py` is a separate script, not a `check.py` flag.** The checker audits the
+  files and exits 1 on findings, for CI. The lookup answers "what binds these files" at
+  planning time and exits 0 whenever it ran, so an agent reads its list instead of treating a
+  finding as a failure. It reuses the checker's parser by import, so both read the tables the
+  same way.
+- **The lookup lists more when unsure.** A missed rule costs a wrong plan; an extra line costs
+  a few tokens. So a rule with a glob that is not valid, a row with an unknown status, every
+  row of a table with no Applies-to column, a row whose ID is not valid, and every rule with
+  `*` or `-` among its globs are listed. A path that is not in the repo yet is matched by
+  name and as a folder, because a plan often names a folder it will create. A relative path
+  that is not found from the repo root is tried from the current folder, and a Git Bash
+  `/c/...` path (stdin is not converted) is read as `C:/...`. A case slip is fixed to the
+  repo spelling on every OS, not only on a case-insensitive file system.
+- **Proposed rules do not bind.** A `Proposed` row is not agreed yet, so lookup marks it
+  `(not binding)`. A plan that conflicts with one says so and asks, instead of obeying a
+  rule nobody accepted or silently ignoring one that may soon be accepted.
+- **Rows with a bad ID are flagged, not skipped.** A typo in an ID cell used to drop the row
+  silently, so its rule vanished from every check. Now the check flags it and lookup still
+  lists it.
 - **Code comments name the kind and the ID only** (`// decision: <ID>`). A reason copied
   into comments in several files goes stale when the code changes in one of them; the record
   keeps it once. The kind tells which file to open, because IDs no longer carry it.
@@ -28,7 +47,9 @@ Choices that the code does not show, with the reason.
 - **Date-slug IDs, not numbers.** Two branches that each take "next number" collide at merge.
   `YYYYMMDD-short-kebab-title` makes a collision unlikely and the ID readable
   ([log4brains ADR](https://thomvaill.github.io/log4brains/adr/adr/20201016-use-the-adr-slug-as-its-unique-id/)).
-  Old numbered IDs still pass the check, so a repo can upgrade when it chooses.
+  Old numbered IDs still pass the check, so a repo can upgrade when it chooses. A migrated
+  record keeps an `**Old ID:**` line, so commit messages, MRs and wikis that cite the old
+  number still lead to it with a grep.
 - **Record bar.** A record costs reading time on every plan that touches the rule. It is
   written only for decisions that are architecturally significant (structure, non-functional
   traits, dependencies, interfaces, construction techniques:
@@ -69,6 +90,11 @@ Choices that the code does not show, with the reason.
   `AGENTS.md` agents); the agent asks whether teammates use other tools before it writes.
 - **One-time work in `SETUP.md`.** `SKILL.md` is read in full each time the skill fires.
   Setup, Init, Migrate, upgrade and CI are rare, so they wait in a file agents open on demand.
+  For the same reason the per-finding Sweep steps and the archive templates are in
+  `SWEEP.md`, opened only when the checker prints a `FLAG` or `WARN` or an archive file is
+  first created.
+- **Config paths are compared without case.** On Windows and macOS `docs/RISKS.md` and
+  `docs/risks.md` are one file, so two keys spelled that way would write into each other.
 - **CI is optional.** It is the only check that does not depend on an agent, but not every
   repo has a pipeline.
 - **Tests outside the skill folder.** `npx skills` copies the whole skill folder into each
