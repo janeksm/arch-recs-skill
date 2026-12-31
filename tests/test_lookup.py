@@ -1,4 +1,3 @@
-"""Tests for skills/arch-recs/lookup.py. Run: python -I tests/test_lookup.py"""
 import json
 import os
 import subprocess
