@@ -27,7 +27,7 @@ the instructions and the records with every teammate and agent, with nothing to 
 ```text
 project repo (committed)
 CLAUDE.md, AGENTS.md          <!-- arch-recs --> block: where the files are, read them when planning
-.claude/skills/arch-recs/     the skill for Claude Code   (SKILL.md, SETUP.md, SWEEP.md, check.py, lookup.py, setup.py)
+.claude/skills/arch-recs/     the skill for Claude Code
 .agents/skills/arch-recs/     the same skill for Codex and other agents
 skills-lock.json              the skill version, pinned by npx skills
 DECISIONS.md                  one MUST / MUST NOT row per live rule     planning; binds every edit
