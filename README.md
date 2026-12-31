@@ -199,3 +199,7 @@ in `.agents/arch-recs.json` and the agent files.
 
 Tests: `python3 -I tests/test_check.py`, `python3 -I tests/test_lookup.py` and
 `python3 -I tests/test_setup.py` (on Windows: `python`). The pre-commit hook runs them: `git config core.hooksPath setup/hooks`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
