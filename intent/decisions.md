@@ -65,6 +65,10 @@ Choices that the code does not show, with the reason.
 - **Checker in Python, not bash.** The seed's bash used GNU sed features (`\x01` escapes,
   branch loops) that break on macOS, and on Windows it needed Git Bash. Python 3 with the
   standard library runs the same on all three.
+- **Python 3.9 floor.** Each teammate's agent runs the scripts with that machine's `python3`.
+  On macOS that is often the Command Line Tools build, still 3.9.6 on macOS 26 with Xcode 26.6.
+  The scripts use nothing newer, and the tests pass on 3.9. Raise the floor only when the code
+  needs a newer feature.
 - **The skill lives in the project repo, not on one machine.** Teammates get the records,
   the rules and the checker through git. A global install reaches only the person who made
   it, and the records were not discoverable without it.
