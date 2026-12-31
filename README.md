@@ -1,19 +1,36 @@
 # arch-recs-skill
 
-An agent skill for [Claude Code](https://code.claude.com), [Codex](https://developers.openai.com/codex)
-and other agents that read `SKILL.md` skills. It keeps a repo's architecture and project
-decisions, technical debt and risks in dedicated files.
+![You asked for one change, and the agent also rewrote the code next to it. With arch-recs, the agent reads the rule first.](arch-recs-card.png)
 
-Without them, the next agent session "fixes" code that was written a certain way on
-purpose, because it looks odd or breaks a popular practice the model learned. Code comments
-do not solve this: the same reason gets copied into several files, and when the code changes
-in one place, the comment in another goes stale. Here each reason lives once, in a record
-with an ID, and agents read the files when they plan a task, before a wrong plan turns into
-code. Stale entries move to an archive, so the live files stay small.
+You ask an AI agent for one change. The agent also rewrites nearby code you never asked it
+to touch. Sometimes that fixes a real bug. Sometimes the code was odd on purpose, and the
+edit breaks it.
 
-The skill is installed into the project repo and committed, together with a short
-instructions block in `CLAUDE.md` and/or `AGENTS.md`, one per agent tool the team uses. Every teammate and every agent gets the
-records, the rules and the checker through git, with nothing to install.
+Example: a sales report keeps one hand-written SQL query, because the ORM's query was too
+slow. An agent editing nearby code moves it back to the ORM. A code comment does not stop
+this: the same reason gets copied into several files, and the copies go stale.
+
+arch-recs is an agent skill for [Claude Code](https://code.claude.com),
+[Codex](https://developers.openai.com/codex) and other agents that read `SKILL.md` skills.
+It tracks technical decisions in repo files:
+
+- `DECISIONS.md`: MUST / MUST NOT rules and the files they cover
+- `docs/adr/`: reasons and rejected options for bigger decisions
+- `docs/RISKS.md`: what could go wrong
+- `docs/DEBT.md`: technical debt, not fixed unless a task asks
+- Code keeps only a short pointer to the rule
+
+The skill tells the agent to:
+
+- look up rules, risks and debt for the files a plan may touch
+- add a row when it makes a decision, finds a risk or adds tech debt
+- supersede reversed decisions, not delete them
+- move stale entries to an archive
+- migrate an old decision log
+
+Setup installs the skill into the project repo and adds a short instructions block to
+`CLAUDE.md` and/or `AGENTS.md`, one per agent tool the team uses. Git shares the skill,
+the instructions and the records with every teammate and agent, with nothing to install.
 
 ```text
 project repo (committed)
@@ -195,6 +212,7 @@ in `.agents/arch-recs.json` and the agent files.
 | `tests/` | `test_check.py`, `test_lookup.py` and `test_setup.py`: the scripts on throwaway repos, plus a test that the templates pass |
 | `intent/` | `seed.md` (where the skill came from), `decisions.md` (choices the code does not show) |
 | [docs/design.md](docs/design.md) | maintainer design doc: lifecycle diagrams per entry kind, tool tables, known gaps |
+| `arch-recs-card.png` | the card at the top of this README |
 | `setup/hooks/pre-commit` | blocks tokens and home paths, runs the tests |
 
 Tests: `python3 -I tests/test_check.py`, `python3 -I tests/test_lookup.py` and
