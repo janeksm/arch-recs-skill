@@ -30,7 +30,7 @@ an archive file. Daily rules are in `SKILL.md`.
 - `WARN ... index rows`: list rules that overlap or could merge into one and ask. Do not
   merge on your own.
 - `WARN ... missing` or `no table with an ID column`: run Setup from `SETUP.md`. For
-  `docs/DEBT.md` on a repo that had only `docs/RISKS.md`, run Upgrade step 5.
+  `docs/DEBT.md` on a repo that had only `docs/RISKS.md`, run the Debt split from Upgrade in `SETUP.md`.
 - `WARN ... unknown key`: fix the key in `.agents/arch-recs.json`.
 
 ## Archive files

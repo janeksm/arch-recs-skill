@@ -125,13 +125,11 @@ Paths must be relative and inside the repo.
 
 ## Adapt it
 
-- **Row limit:** `MAX_ROWS` at the top of `check.py` (150).
-- **Statuses:** `LIVE_DECISION`, `RETIRED_DECISION`, `LIVE_RISK`, `RETIRED_RISK`, `LIVE_DEBT`
-  and `RETIRED_DEBT` next to it. A retired status gives `ARCHIVE`; a word in neither set gives `FLAG`.
+- **Row limit and status words:** constants at the top of `check.py`. A retired status gives
+  `ARCHIVE`; a word in neither set gives `FLAG`.
 - **Columns:** the checker finds columns by the first word of the header (`ID`, `Status`,
   `Applies-to`, `Record`), so you can add or reorder columns.
-- **Templates:** at the end of `SETUP.md` (index, records folder README, record, risks, debt) and
-  `SWEEP.md` (archives). A test runs the checker on the `SETUP.md` ones, so keep them passing.
+- **Templates:** at the end of `SETUP.md` and `SWEEP.md`. A test runs the checker on the `SETUP.md` ones, so keep them passing.
 
 Edits to the skill folder in a project are overwritten by an upgrade. Keep project settings
 in `.agents/arch-recs.json` and the agent files.

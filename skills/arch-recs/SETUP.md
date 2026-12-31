@@ -67,7 +67,7 @@ for a yes, because the files are shared.
    doc becomes `docs/RISKS.md`: one row per item, the item's text verbatim under
    `## Details`, then update its inbound links. Index rows or records that describe debt
    rather than a rule go to `docs/DEBT.md` too. A root `RISKS.md` moves to the risks path,
-   then gets the debt split from Upgrade step 5.
+   then gets the Debt split from Upgrade.
 6. **Old IDs everywhere.** Search every tracked file (code, tests, docs, scripts, CI
    config, other agent files, dated plans) for every old form:
 
@@ -84,7 +84,7 @@ for a yes, because the files are shared.
    stay as they are.
 7. **Check that nothing was lost.** Every old ID or entry is in exactly one place, and the
    record text is unchanged (compare with whitespace normalised). Re-run the search of
-   step 6: it is done when old IDs show up only in `**Old ID:**` lines and the archive.
+   Old IDs everywhere: it is done when old IDs show up only in `**Old ID:**` lines and the archive.
    Then delete the old single file and drop the `adr` key from `.agents/arch-recs.json`.
    If no record file was created, run Init for the records folder `README.md`. Then run
    `check.py`.
@@ -109,11 +109,11 @@ any agent that reads `AGENTS.md` and `.agents/skills/`.
 3. Run `setup.py` so the instructions block matches the new version.
 4. Run `check.py`. If it prints `old single-file layout`, or the files still use numbered
    IDs (`ADR-NNNN`, `R-NNN`), the repo is on the previous layout. Offer the conversion once:
-   Migrate steps 1 to 4, 6 and 7 split the records file into `docs/adr/<ID>.md` and give
+   Migrate without Risks and debt and Old writers splits the records file into `docs/adr/<ID>.md` and give
    every entry a date-slug ID. Then run `setup.py` again, so the block names the records
    folder instead of the deleted `docs/ADR.md`. Ask the user once; on a no, leave the
    files as they are (the check still reads them; only the single file gives a WARN).
-5. If `check.py` prints `WARN docs/DEBT.md missing`, or `docs/RISKS.md` has no
+5. **Debt split.** If `check.py` prints `WARN docs/DEBT.md missing`, or `docs/RISKS.md` has no
    `Applies-to` column (the old mixed register with a `Risk or debt` column), offer the
    split once: run Init for `docs/DEBT.md`, move each debt row (a known shortcut that exists
    now) to it with its `## Details` text, and give both tables the new template columns.

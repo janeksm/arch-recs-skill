@@ -169,4 +169,4 @@ flowchart TD
 - No tool checks that a code comment `decision: <ID>` names an existing ID.
 - Updates depend on the agent noticing a decision, risk or debt; no hook triggers them.
 - Copy drift is caught only by `setup.py` with both copies present, not by `check.py` or CI.
-- An index over 150 rows only gives `WARN`; merging rows needs the user.
+- An index over the row limit only gives `WARN`; merging rows needs the user.

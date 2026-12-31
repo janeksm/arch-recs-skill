@@ -85,9 +85,8 @@ Choices that the code does not show, with the reason.
   `AGENTS.md` instruction from Claude, so `setup.py` writes only `AGENTS.md` there. An
   existing `.claude/CLAUDE.md` gets the block instead of a new root file.
 - **Tools found from project files, then confirmed.** npx picks the agent it runs inside,
-  not the ones the team uses. `setup.py` looks for `CLAUDE.md`, `.claude/`, `AGENTS.md`,
-  `.codex/` and the `.agents/skills/` copy (npx writes it only for Codex and other
-  `AGENTS.md` agents); the agent asks whether teammates use other tools before it writes.
+  not the ones the team uses. `setup.py` looks for each tool's files in the repo; the
+  agent asks whether teammates use other tools before it writes.
 - **One-time work in `SETUP.md`.** `SKILL.md` is read in full each time the skill fires.
   Setup, Init, Migrate, upgrade and CI are rare, so they wait in a file agents open on demand.
   For the same reason the per-finding Sweep steps and the archive templates are in
