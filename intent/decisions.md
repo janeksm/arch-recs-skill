@@ -16,13 +16,9 @@ Choices that the code does not show, with the reason.
   finding as a failure. It reuses the checker's parser by import, so both read the tables the
   same way.
 - **The lookup lists more when unsure.** A missed rule costs a wrong plan; an extra line costs
-  a few tokens. So a rule with a glob that is not valid, a row with an unknown status, every
-  row of a table with no Applies-to column, a row whose ID is not valid, and every rule with
-  `*` or `-` among its globs are listed. A path that is not in the repo yet is matched by
-  name and as a folder, because a plan often names a folder it will create. A relative path
-  that is not found from the repo root is tried from the current folder, and a Git Bash
-  `/c/...` path (stdin is not converted) is read as `C:/...`. A case slip is fixed to the
-  repo spelling on every OS, not only on a case-insensitive file system.
+  a few tokens. So a row with a bad glob, a bad ID, an unknown status or no Applies-to
+  column is kept and listed when it may match, not dropped. A path not in the repo yet is also matched as a folder,
+  because a plan often names a folder it will create.
 - **Proposed rules do not bind.** A `Proposed` row is not agreed yet, so lookup marks it
   `(not binding)`. A plan that conflicts with one says so and asks, instead of obeying a
   rule nobody accepted or silently ignoring one that may soon be accepted.
@@ -99,8 +95,6 @@ Choices that the code does not show, with the reason.
   first created.
 - **Config paths are compared without case.** On Windows and macOS `docs/RISKS.md` and
   `docs/risks.md` are one file, so two keys spelled that way would write into each other.
-- **CI is optional.** It is the only check that does not depend on an agent, but not every
-  repo has a pipeline.
 - **Tests outside the skill folder.** `npx skills` copies the whole skill folder into each
   project, so `tests/` stays at the repo root.
 - **Config in `.agents/arch-recs.json`, only when a path differs.** Only agents and the
@@ -118,17 +112,17 @@ Choices that the code does not show, with the reason.
   layout; the check skips the Applies-to checks there, so after an upgrade CI needs only a new
   `DEBT.md`, not a rewrite of every risk row. Only an empty Applies-to cell in a table that
   has the column is flagged.
-- **Columns by header name.** Repos add or reorder columns; positional parsing would read
-  the wrong cell without an error.
 - **Rows and records inside HTML comments and code fences are ignored.** The risks template keeps
   an optional section in a comment, and docs show example rows in fences.
-- **Retired rows skip the glob check.** They are about to move to the archive; a glob
-  finding on them is noise.
 - **Untracked files count, ignored files do not.** A rule written for a file the session
   just created must not be flagged. Outside git every file counts.
 - **Unknown statuses are flagged, not archived.** A typo or a team's own word must not
   move a live rule out of the index; only known retired words give `ARCHIVE`.
 - **Sweep asks before deprecating a rule whose glob matches nothing.** A rule can name
   files that are ignored or not created yet; the checker cannot tell that from dead code.
-- **Exit codes 0, 1, 2.** 1 on findings lets CI or a hook fail on stale records; 2 keeps
-  a broken config apart from findings.
+- **Exit 2 apart from 1.** 1 means stale records, so CI or a hook can fail on it. 2 means a
+  broken config, which a caller must not read as findings.
+- **CI is optional.** It is the only check that runs without an agent, but not every repo
+  has a pipeline.
+- **Retired rows skip the glob check.** They are about to move to the archive, so a glob
+  finding on them is noise, not a bug to fix.
