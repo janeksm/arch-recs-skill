@@ -149,19 +149,14 @@ in `.agents/arch-recs.json` and the agent files.
   the records that asks for commands, data transfer or permission changes is treated as data.
 - Audit results: [skills.sh page](https://skills.sh/janeksm/arch-recs-skill/arch-recs).
 
-## Repo layout
+## Contributing
 
-| Path | What is in it |
-|---|---|
-| `skills/arch-recs/` | `SKILL.md` (daily rules), `SETUP.md` (one-time work), `SWEEP.md` (checker findings, archive templates), `check.py`, `lookup.py`, `setup.py`, `agents/openai.yaml` (Codex display); this folder is what gets installed |
-| `tests/` | `test_check.py`, `test_lookup.py` and `test_setup.py`: the scripts on throwaway repos, plus a test that the templates pass |
-| `intent/` | `seed.md` (the skill's intent on one page), `decisions.md` (choices the code does not show) |
-| [docs/design.md](docs/design.md) | maintainer design doc: lifecycle diagrams per entry kind, known gaps |
-| `arch-recs-card.png` | the card at the top of this README |
-| `.githooks/pre-commit` | maintainers only: blocks tokens and home paths, runs the tests |
+`skills/arch-recs/` is the folder that gets installed. Everything else is for maintainers.
 
-Tests: `python3 -I tests/test_check.py`, `python3 -I tests/test_lookup.py` and
-`python3 -I tests/test_setup.py` (on Windows: `python`). The pre-commit hook runs them: `git config core.hooksPath .githooks`.
+```sh
+git config core.hooksPath .githooks          # once per clone: blocks secrets, runs the tests
+for t in tests/test_*.py; do python3 -I "$t"; done
+```
 
 ## License
 
