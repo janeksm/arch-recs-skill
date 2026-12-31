@@ -107,7 +107,6 @@ docs/archive/                 retired entries, newest first             audits
 each checker finding, and the archive templates, are in `SWEEP.md`. One-time work (setup,
 Init, Migrate, adding a tool, upgrade, CI) is in `SETUP.md`, which agents open only when
 they need it. The reasons behind the design: [intent/decisions.md](intent/decisions.md).
-Where it came from: [intent/seed.md](intent/seed.md).
 
 ## Install into a project
 
