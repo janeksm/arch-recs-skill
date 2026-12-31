@@ -1,7 +1,8 @@
 # Design of the arch-recs skill
 
-Maintainer notes: file layout, entry lifecycles, planning and setup flows, known gaps. When
-this doc and `skills/arch-recs/` disagree, the skill files win. Fix this doc.
+Maintainer notes: file layout, entry lifecycles, the planning flow, known gaps. Setup,
+Migrate and Upgrade steps are in `skills/arch-recs/SETUP.md`. When this doc and
+`skills/arch-recs/` disagree, the skill files win. Fix this doc.
 
 The record paths below (`DECISIONS.md`, `docs/adr/`, `docs/RISKS.md`, `docs/DEBT.md`,
 `docs/archive/`) are defaults in the project that installs the skill. This repo has none of
@@ -18,19 +19,12 @@ project repo
 |
 +-- .claude/skills/arch-recs/  skill copy for Claude Code   } same files, pinned by
 +-- .agents/skills/arch-recs/  skill copy for Codex         } skills-lock.json
-|     SKILL.md   read in full each time the skill fires (Planning, Update, Sweep)
-|     SETUP.md   opened only for Setup, Init, Migrate, add a tool, Upgrade, CI
-|     SWEEP.md   opened only on a FLAG or WARN line, or the first archive move
-|     lookup.py  planning: what binds these paths       (read-only, exit 0 when it ran)
-|     check.py   audit: what needs action               (read-only, exit 1 on findings)
-|     setup.py   writes only the marked block           (exit 1 on drift or missing copy)
 |
 +-- DECISIONS.md               index, one MUST / MUST NOT row per live decision
-+-- docs/adr/ID.md             one record per decision that passes the record bar
++-- docs/adr/<ID>.md           one record per decision that passes the record bar
 +-- docs/RISKS.md              open risks
 +-- docs/DEBT.md               known debt
 +-- docs/archive/              retired rows and records, newest first
-
 ```
 
 Who reads what, and when: `README.md`, How it works.
@@ -69,8 +63,8 @@ stateDiagram-v2
 
 `Archived` here means the row sits in `docs/archive/DECISIONS-archive.md` with an
 `Archived` cell (`<date> -- <reason> -- <commit, MR or record>`). It is not a status word.
-The `Rejected` and the first `Superseded` arrows come from Migrate step 3, which sets them on
-old log entries.
+The `Rejected` and the first `Superseded` arrows come from Migrate (Index rows), which sets them
+on old log entries.
 
 ### Decision record
 
@@ -160,65 +154,6 @@ flowchart TD
     Edits --> Debt[Debt rows are named and not fixed unless asked]
 ```
 
-## Setup, Init, Migrate, Upgrade
-
-Setup starts from `/arch-recs setup` (Claude Code) or `$arch-recs setup` (Codex), after
-`npx skills add janeksm/arch-recs-skill -p --copy -a <agent>`.
-
-```mermaid
-flowchart TD
-    Start[Setup asked] --> Paths[Show default paths and ask once]
-    Paths --> Config[Write arch-recs.json with changed keys only]
-    Config --> Probe[setup.py in check mode lists agent files]
-    Probe --> AskTools[Show the list and ask about other tools]
-    AskTools --> Write[setup.py writes the block]
-    Write --> Out{Output}
-    Out -- MISSING --> Npx[Give the npx command for the missing copy]
-    Out -- copies differ --> Up[Go to Upgrade]
-    Out -- exit 2 --> Hand[Fix the named file by hand]
-    Out -- OK or WROTE --> Old{Old records exist}
-    Old -- yes --> Migrate[Migrate]
-    Old -- no --> Init[Init missing files from templates]
-    Migrate --> Split{Old single ADR file split}
-    Split -- yes --> Rerun[Run setup.py again]
-    Split -- no --> Init
-    Rerun --> Init
-    Init --> CI[Offer the CI step]
-    CI --> Commit[User commits the listed files]
-```
-
-```mermaid
-flowchart TD
-    M0[Show plan with counts and ID map and rule texts] --> MYes{User says yes}
-    MYes -- no --> MStop[Stop]
-    MYes -- yes --> M1[1 Build old to new ID map]
-    M1 --> M2[2 One file per record with Old ID line]
-    M2 --> M3[3 Index rows with new IDs and Record cells]
-    M3 --> M4[4 Archive retired rows and records]
-    M4 --> M5[5 Risks and debt into their registers]
-    M5 --> M6[6 Replace old IDs in every tracked file]
-    M6 --> M7[7 Check nothing was lost then delete old file and run check.py]
-    M7 --> M8[8 Point old writers to the skill after a yes]
-```
-
-```mermaid
-flowchart TD
-    U1[setup.py in check mode] --> Drift{Copies differ}
-    Drift -- yes --> Keep[Show diff and ask which edits to keep]
-    Drift -- no --> U2[npx skills update and show the diff]
-    Keep --> U2
-    U2 --> U3[setup.py rewrites the block]
-    U3 --> U4[check.py]
-    U4 --> Layout{Old single file or numbered IDs}
-    Layout -- yes --> Conv[Offer Migrate steps 1 to 4 and 6 and 7 once]
-    Conv --> U3b[setup.py again]
-    Layout -- no --> DebtQ{DEBT.md missing or risks without Applies-to}
-    U3b --> DebtQ
-    DebtQ -- yes --> SplitD[Offer the debt split once and Init DEBT.md even on a no]
-    DebtQ -- no --> UDone[Done]
-    SplitD --> UDone
-```
-
 ## Known gaps and limits
 
 - A rule about a topic, not about files, needs Applies-to `*` and shows on every lookup.
@@ -229,7 +164,7 @@ flowchart TD
 - Only `setup.py` refuses a user-level copy. `check.py` and `lookup.py` run from one;
   `SKILL.md` only tells such a copy to change no files.
 - No written move takes a row from `Proposed` to `Accepted`, and `Rejected` is set only in
-  Migrate step 3. A record can carry `Proposed`, but no source says when.
+  Migrate (Index rows). A record can carry `Proposed`, but no source says when.
 - No tool checks edit-in-place points 2 and 3; the agent judges them with `git log`.
 - No tool checks that a code comment `decision: <ID>` names an existing ID.
 - Updates depend on the agent noticing a decision, risk or debt; no hook triggers them.
