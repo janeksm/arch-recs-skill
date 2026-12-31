@@ -213,10 +213,10 @@ in `.agents/arch-recs.json` and the agent files.
 | `intent/` | `seed.md` (the skill's intent on one page), `decisions.md` (choices the code does not show) |
 | [docs/design.md](docs/design.md) | maintainer design doc: lifecycle diagrams per entry kind, tool tables, known gaps |
 | `arch-recs-card.png` | the card at the top of this README |
-| `setup/hooks/pre-commit` | blocks tokens and home paths, runs the tests |
+| `.githooks/pre-commit` | maintainers only: blocks tokens and home paths, runs the tests |
 
 Tests: `python3 -I tests/test_check.py`, `python3 -I tests/test_lookup.py` and
-`python3 -I tests/test_setup.py` (on Windows: `python`). The pre-commit hook runs them: `git config core.hooksPath setup/hooks`.
+`python3 -I tests/test_setup.py` (on Windows: `python`). The pre-commit hook runs them: `git config core.hooksPath .githooks`.
 
 ## License
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Stops a commit that would publish a token, a private key or a home path, or that breaks
-# the tests. Enable once per clone: git config core.hooksPath setup/hooks
+# the tests. Enable once per clone: git config core.hooksPath .githooks
 # Scans the staged content, not the working copy.
 set -eu
 root=$(git rev-parse --show-toplevel)
@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 git checkout-index -a --prefix="$tmp/snap/"
 pattern='sk-ant-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+/|/home/[a-z][a-z0-9_-]+/'
 # NUL-separated names keep spaces intact; deleted files have no content to scan.
-git diff --cached --name-only -z --diff-filter=ACMR -- . ':!setup/hooks/pre-commit' > "$tmp/files"
+git diff --cached --name-only -z --diff-filter=ACMR -- . ':!.githooks/pre-commit' > "$tmp/files"
 if [ -s "$tmp/files" ]; then
   set +e
   (cd "$tmp/snap" && xargs -0 grep -nHE -- "$pattern" < "$tmp/files") > "$tmp/hits" 2> "$tmp/err"
