@@ -106,7 +106,8 @@ docs/archive/                 retired entries, newest first             audits
 `SKILL.md` holds the daily rules (what goes where, Planning, Update, Sweep). What to do with
 each checker finding, and the archive templates, are in `SWEEP.md`. One-time work (setup,
 Init, Migrate, adding a tool, upgrade, CI) is in `SETUP.md`, which agents open only when
-they need it. The reasons behind the design: [intent/decisions.md](intent/decisions.md).
+they need it. The intent in short: [intent/seed.md](intent/seed.md). The reasons behind the
+design: [intent/decisions.md](intent/decisions.md).
 
 ## Install into a project
 
@@ -209,7 +210,7 @@ in `.agents/arch-recs.json` and the agent files.
 |---|---|
 | `skills/arch-recs/` | `SKILL.md` (daily rules), `SETUP.md` (one-time work), `SWEEP.md` (checker findings, archive templates), `check.py`, `lookup.py`, `setup.py`, `agents/openai.yaml` (Codex display); this folder is what gets installed |
 | `tests/` | `test_check.py`, `test_lookup.py` and `test_setup.py`: the scripts on throwaway repos, plus a test that the templates pass |
-| `intent/` | `seed.md` (where the skill came from), `decisions.md` (choices the code does not show) |
+| `intent/` | `seed.md` (the skill's intent on one page), `decisions.md` (choices the code does not show) |
 | [docs/design.md](docs/design.md) | maintainer design doc: lifecycle diagrams per entry kind, tool tables, known gaps |
 | `arch-recs-card.png` | the card at the top of this README |
 | `setup/hooks/pre-commit` | blocks tokens and home paths, runs the tests |

@@ -62,7 +62,7 @@ Choices that the code does not show, with the reason.
   no value for an entry that is still `Proposed`, never reached the default branch, or was
   wrong from the start with no code following it; a superseding chain there only adds noise
   to every plan. Typos, links and duplicate IDs after a merge are fixed in place too.
-- **Checker in Python, not bash.** The seed's bash used GNU sed features (`\x01` escapes,
+- **Checker in Python, not bash.** The first checker, in bash, used GNU sed features (`\x01` escapes,
   branch loops) that break on macOS, and on Windows it needed Git Bash. Python 3 with the
   standard library runs the same on all three.
 - **Python 3.9 floor.** Each teammate's agent runs the scripts with that machine's `python3`.
