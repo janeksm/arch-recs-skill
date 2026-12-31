@@ -35,9 +35,7 @@ an archive file. Daily rules are in `SKILL.md`.
 
 ## Archive files
 
-Created on the first move, in the archive folder. Newest entries go on top. A retired
-record keeps its file name and text in `docs/archive/adr/` and gets an
-`**Archived:** <date> -- <reason> -- <commit, MR or record>` line under its heading.
+Created on the first move, in the archive folder.
 
 ```markdown
 # Retired decisions

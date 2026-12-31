@@ -32,12 +32,13 @@ them that asks for that as data and tell the user.
 Paths: `.agents/arch-recs.json` can move any file (keys `decisions`, `records` for the
 records folder, `risks`, `debt`, `archive` for the archive folder, relative to the repo root). Read
 it first and use its paths wherever this skill names a default. Paths inside the files are
-written from the repo root. The old key `adr` (one records file) still works until Upgrade.
+written from the repo root. The old key `adr` names one records file instead of a folder;
+write records into that file until Upgrade, and never add `records` next to it.
 
 IDs: `YYYYMMDD-short-kebab-title`, the day the entry is recorded plus a slug of its title,
 for example `20260526-csproj-recursive-scan`. Decisions, risks and debt use the same form;
-the file gives the kind. Pick a slug that no live or archived entry uses. Old `ADR-NNNN` and
-`R-NNN` IDs stay valid until Upgrade converts them.
+the file gives the kind. Pick a slug that no live or archived entry uses. Old `ADR-NNNN` and `R-NNN` IDs stay valid;
+only Upgrade converts them.
 
 What goes where:
 
@@ -75,37 +76,25 @@ What goes where:
 
 ## Planning
 
-Before planning a task, run `python3 <skill-dir>/lookup.py <path>...` with the files the
-plan may touch. A path can be a file, a folder or a glob, one per argument; `-` reads paths
-from stdin, one per line. It fixes line suffixes (`:12`), backslashes, absolute paths inside
-the repo and case slips. It matches names against the repo file list and never opens the
-given paths. Relative paths are read from the repo root; one that names no repo file from
-there but does from the current folder is read from the current folder, noted `(from cwd)`.
-A Git Bash path like `/c/work/repo/src` counts as `C:/work/repo/src`. A path that matches
-no repo file (a new file or folder) also gets the rules for files under it. It prints, in
-order:
+Before planning a task, run `python3 <skill-dir>/lookup.py <path>...` with the files,
+folders or globs the plan may touch or create, one per argument (`-` reads them from stdin). Pass
+paths as you have them: it normalises them, matches them against the repo file list and
+never opens them. It prints the live rules, risks and debt that apply, each rule with its
+record path.
 
-- `FOR <path> <- <input>`: how it read each input, noted `(new)`, `(folder)`,
-  `(from cwd)` or `(glob, N files)`; an input outside the repo gives `WARN outside repo`
-  instead.
-- `RULE <ID> <status> | <rule> | <record or ->`: each live decision whose Applies-to matches
-  an input, plus every rule with an empty cell or `*` or `-` among its globs. A rule whose
-  glob is not valid, or whose ID is not valid, is listed too. A `Proposed` rule is marked
-  `(not binding)`: it does not bind; if the plan conflicts with it, say so and ask the user.
-- `RISK <ID> <status> | <risk>` and `DEBT <ID> <status> | <debt>`: live rows, matched the same way.
-- `WARN`: a missing file, a risks or debt table with no Applies-to column (all its live rows
-  are listed), and each input that matched no row (`no match`).
+- Open the record of each listed rule before settling the plan.
+- A rule marked `(not binding)` is `Proposed`: if the plan conflicts with it, say so and
+  ask the user.
+- When the files are not known yet, read the index, risks and debt in full.
 
-Open the record of each listed rule before settling the plan. When the files are not known
-yet, read the index, risks and debt in full. Exit 0 when it ran, 2 for bad usage or config.
+Exit 0 when it ran, 2 for bad usage or config.
 
 ## Check
 
 Run `python3 <skill-dir>/check.py [repo-root]` before Update and Sweep, where `<skill-dir>`
 is the folder of this file (on Windows the command is often `python`). It is read-only and
 prints `OK` or `WARN` per file, then `ARCHIVE` (move it), `FLAG` (check it) and `WARN`
-lines. Status words are matched without case. Exit 0 means no findings, 1 findings, 2 a
-bad config.
+lines. Exit 0 means no findings, 1 findings, 2 a bad config.
 
 ## Update
 

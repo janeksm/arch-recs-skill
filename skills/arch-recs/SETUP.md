@@ -3,26 +3,19 @@
 Read this to set up a repo, add an agent tool, migrate old records or upgrade. Day-to-day
 rules are in `SKILL.md`.
 
-The skill lives in the project, so every teammate gets it through git:
-`.claude/skills/arch-recs/` for Claude Code, `.agents/skills/arch-recs/` for Codex and
-other agents, both installed by `npx skills add janeksm/arch-recs-skill -p --copy -a <agent>`
-with `skills-lock.json` pinning the version.
-
 ## Setup
 
 1. **Paths.** Show the default layout (the table in `SKILL.md`) and ask once: keep it, or
    name other paths. Write `.agents/arch-recs.json` only with the keys that differ.
-2. **Agent files.** Run `python3 <skill-dir>/setup.py --check [repo-root]`. It finds the
-   tools (`CLAUDE.md` or `.claude/`; `AGENTS.md`, `.codex/` or the `.agents/skills/` copy)
-   and prints one agent file per tool: `CLAUDE.md` (or `.claude/CLAUDE.md`) for Claude Code,
-   `AGENTS.md` for Codex and other agents that read it. A repo with `AGENTS.md` and no
-   `CLAUDE.md` gets a `SKIP CLAUDE.md` line: Claude Code reads `AGENTS.md` then, and a new
-   `CLAUDE.md` would hide it. Show that list and ask whether the team uses other tools.
-   Then run `setup.py [repo-root]`, adding `--tools claude,codex` (only the ones the team
-   uses) when the list was wrong or empty. It writes a short instructions block between
-   `<!-- arch-recs:begin -->` and `<!-- arch-recs:end -->` in each file, with the configured
-   paths. Act on its output: `MISSING` gives the npx command for a missing copy, `WARN ...
-   differ` means the two copies drifted (see Upgrade), exit 2 names the file to fix by hand.
+2. **Agent files.** Run `python3 <skill-dir>/setup.py --check [repo-root]`. For each tool it
+   finds it prints `OK <file>` or `WOULD WRITE <file>`; exit 1 only means a write is
+   pending. Show that list and ask whether the team uses other tools. A `SKIP CLAUDE.md` line is correct: Claude Code reads `AGENTS.md` when
+   there is no `CLAUDE.md`, and a new `CLAUDE.md` would hide it. Then run
+   `setup.py [repo-root]`, adding `--tools claude,codex` (only the ones the team uses) when
+   the list was wrong or no tool was found. It writes the instructions block between
+   `<!-- arch-recs:begin -->` and `<!-- arch-recs:end -->` in each file. Act on its output:
+   `MISSING` gives the npx command for a missing copy, `WARN ... differ` means the two
+   copies drifted (see Upgrade), exit 2 names the file to fix by hand.
 3. **Records.** Migrate when old records exist, then Init for any file or folder still missing.
    If Migrate split an old `docs/ADR.md`, run `setup.py` again, so the block names the
    records folder instead of the deleted file.
@@ -37,14 +30,6 @@ files from the templates below, with the configured paths; never overwrite an ex
 The records folder starts with its `README.md` only, because git does not keep an empty
 folder. Create the archive files and `docs/archive/adr/` only on the first archive move.
 
-## IDs
-
-An ID is the date the entry is recorded plus a short slug of its title:
-`YYYYMMDD-short-kebab-title`, lower case, for example `20260526-csproj-recursive-scan`.
-Decisions, risks and debt use the same form; the file a row sits in gives its kind. Two people
-on two branches clash at merge only when both pick the same date and slug. Old numbered
-IDs (`ADR-NNNN`, `R-NNN`) still pass the check until Upgrade converts them.
-
 ## Migrate
 
 When old records exist: `DECISIONS.md` holds full records or a dated log (`## <date> -- <title>`
@@ -54,8 +39,8 @@ or `RISKS.md` at the repo root from the older arch-records layout). Show the pla
 per move, the new ID for each old one, and the rule text proposed for each row) and wait
 for a yes, because the files are shared.
 
-1. **IDs.** Build the old to new ID map first. Give every entry a date-slug ID (see IDs).
-   The date is the entry's recorded date: its `**Recorded:**` field, its log heading date,
+1. **IDs.** Build the old to new ID map first. Give every entry a date-slug ID (see IDs in
+   `SKILL.md`). The date is the entry's recorded date: its `**Recorded:**` field, its log heading date,
    else the date of the first commit that names it (first line of
    `git log --reverse --format=%as -S <old ID>`). The old key is the old ID (`ADR-0008`,
    `R-007`), or for a dated log with no IDs the entry's date and title. Put the map in the
@@ -84,9 +69,7 @@ for a yes, because the files are shared.
    rather than a rule go to `docs/DEBT.md` too. A root `RISKS.md` moves to the risks path,
    then gets the debt split from Upgrade step 5.
 6. **Old IDs everywhere.** Search every tracked file (code, tests, docs, scripts, CI
-   config, other agent files, dated plans) for every old form. The search finds `ADR-0008`,
-   `ADR 0008`, `adr-8` and `Decision 0008` in any case and zero padding, and `R-7` or
-   `R-0007`:
+   config, other agent files, dated plans) for every old form:
 
    ```bash
    git grep -niwE "(adr|decision)[ _-]?[0-9]+|r-[0-9]+" -- . ":!.claude/skills" ":!.agents/skills" ":!docs/archive"
@@ -129,7 +112,7 @@ any agent that reads `AGENTS.md` and `.agents/skills/`.
    Migrate steps 1 to 4, 6 and 7 split the records file into `docs/adr/<ID>.md` and give
    every entry a date-slug ID. Then run `setup.py` again, so the block names the records
    folder instead of the deleted `docs/ADR.md`. Ask the user once; on a no, leave the
-   files as they are (the check still reads them, with a WARN).
+   files as they are (the check still reads them; only the single file gives a WARN).
 5. If `check.py` prints `WARN docs/DEBT.md missing`, or `docs/RISKS.md` has no
    `Applies-to` column (the old mixed register with a `Risk or debt` column), offer the
    split once: run Init for `docs/DEBT.md`, move each debt row (a known shortcut that exists
@@ -139,7 +122,6 @@ any agent that reads `AGENTS.md` and `.agents/skills/`.
    moved row keeps its ID and status (`Open`; `Mitigating` becomes `Paying`). On a no,
    still run Init for `docs/DEBT.md`, so the check passes; the old table still passes too.
 
-`npx skills check` does not report local edits to a copy, which is why step 1 exists.
 Project-specific settings belong in `.agents/arch-recs.json` and the agent files, not in
 the skill folder.
 
